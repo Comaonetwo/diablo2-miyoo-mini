@@ -15,6 +15,13 @@ int main()try{
   }
   for(int k=0;k<40;++k){a.stamp(cx*8+3,cy*8+7,144,255);b.stamp_legacy(cx*8+3,cy*8+7,144,255);}
   if(a.values!=b.values)throw std::runtime_error("saturated light grid differs");
+  a.reset(cx,cy,ambient,size);b.reset(cx,cy,ambient,size);
+  for(std::size_t i=0;i<a.blocked.size();++i)a.blocked[i]=b.blocked[i]=std::uint8_t(random(5)==0?1:0);
+  for(int k=0;k<20;++k){
+   const int x=cx*8+random(1601)-800,y=cy*8+random(1601)-800,r=random(252),power=random(256);
+   a.stamp_shadowed(x,y,r,power);b.stamp_shadowed_legacy(x,y,r,power);
+   if(a.values!=b.values)throw std::runtime_error("shadowed light grid differs from legacy");
+  }
  }
  d2d::rules::LightGrid reused;
  reused.reset(12,18,5,7);
