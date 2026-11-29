@@ -1714,7 +1714,7 @@ index 4f10b48..3ecdaf7 100644
  };
  
 diff --git a/apps/d2d/ingame.cpp b/apps/d2d/ingame.cpp
-index 506d86f..cf75b30 100644
+index 506d86f..a325d19 100644
 --- a/apps/d2d/ingame.cpp
 +++ b/apps/d2d/ingame.cpp
 @@ -1,14 +1,19 @@
@@ -1765,18 +1765,24 @@ index 506d86f..cf75b30 100644
      // Prefer the real tile-composited world when townE1.ds1 loaded; fall
      // back to the credits DC6 placeholder when it didn't (headless CI, a
      // stripped MPQ dir, etc.). Palette follows the render path: ACT1 for
-@@ -101,8 +110,8 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
+@@ -101,8 +110,14 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
          set_phase(MainPhase::IngameClear);
          // Clear to black — tiles don't cover every subtile so an
          // uninitialized fb would leak the previous frame's contents.
 -        std::fill(world.begin(), world.end(), std::uint8_t{0});
 -        for (std::size_t i = 3; i < world.size(); i += 4) world[i] = 0xFF;
-+        const std::array<std::uint8_t,4> black{0,0,0,255};
-+        for(std::size_t i=0;i<world.size();i+=4)std::memcpy(world.data()+i,black.data(),4);
++        // When world_zoom is active, zoom_world overwrites the full 800x600
++        // output solely from the centered zoomed viewport.
++        if (world_zoom) {
++            const int zw = d2mini::world_width(world_zoom), zh = zw * 3 / 4;
++            d2mini::clear_opaque_black_rect(world, world_w, (800 - zw) / 2, (600 - zh) / 2, zw, zh);
++        } else {
++            d2mini::clear_opaque_black(world);
++        }
          set_phase(MainPhase::IngameFloor);   // render_world does floor+shadow+walls internally
          // Player: the camera follows them, so their feet sit on the camera
          // point (kW/2, kViewY); render_world slots them into the
-@@ -114,6 +123,7 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
+@@ -114,6 +129,7 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
              units.push_back({ cam_x, cam_y, &scene.composite(kUiToSaveClass[class_idx], player_mode, gfx),
                                player_dir, nullptr, player_mode_ms });
          if (!units.empty()) {
@@ -1784,7 +1790,7 @@ index 506d86f..cf75b30 100644
              units.back().rate = player_rate;
              units.back().overlay_class = 1;                 // FUN_006223a0: a player's Height2
              if (player_look) { units.back().shift = player_look->shift; units.back().overs = player_look->overs; }
-@@ -131,7 +141,7 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
+@@ -131,7 +147,7 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
              const UnitState* state = i < npcs.size() ? &npcs[i] : nullptr;
              if (state && state->hidden) continue;
              const float x = state ? state->x : npc.x, y = state ? state->y : npc.y;
@@ -1793,7 +1799,7 @@ index 506d86f..cf75b30 100644
              const auto& anim = scene.npc_anim(npc, state && state->walking ? std::string_view("WL") : state && !state->mode.empty() ? state->mode : std::string_view(npc.mode));
              static const std::string none;
              // An object in a new mode keeps its name where it's Selectable in it (an open door).
-@@ -141,6 +151,8 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
+@@ -141,6 +157,8 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
              if (state) units.back().says = state->says;
              units.back().shadow = npc.root != "objects";
              units.back().hold = holds(npc, state);
@@ -1802,7 +1808,7 @@ index 506d86f..cf75b30 100644
          }
          // The neighbour levels' objects and NPCs (torches by the camp's
          // gate, Flavie, patrolling rogues), where they are now: D2 draws the
-@@ -155,24 +167,48 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
+@@ -155,24 +173,48 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
                  ++next_state;
                  if (npc.quest || (state && state->hidden)) continue;
                  const float x = (state ? state->x : npc.x) + float(neighbour.dx), y = (state ? state->y : npc.y) + float(neighbour.dy);
@@ -1853,7 +1859,7 @@ index 506d86f..cf75b30 100644
          // What a unit says (a shrine's message), centred over it.
          // ponytail: game.exe's overhead chat draw (Chat.cpp) isn't traced:
          // font, colour and height (here 100 px over its feet) are guesses.
-@@ -182,22 +218,28 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
+@@ -182,22 +224,28 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
              const int pixel_x = world_w / 2 + int(std::lround(((unit.x - cam_x) - (unit.y - cam_y)) * (kIsoW / 2)));
              const int pixel_y = kViewY + int(std::lround(((unit.x - cam_x) + (unit.y - cam_y)) * (kIsoH / 2)));
              const auto& pal = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
@@ -1886,7 +1892,7 @@ index 506d86f..cf75b30 100644
                  rect[2] = rect[0] + width; rect[3] = rect[1] + line_height + 2;
                  for (bool moved = true; moved;) {
                      moved = false;
-@@ -205,13 +247,16 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
+@@ -205,13 +253,16 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
                          if (rect[0] < placed_rect[2] && placed_rect[0] < rect[2] && rect[1] < placed_rect[3] && placed_rect[1] < rect[3]) { const int dy = rect[3] - placed_rect[1]; rect[1] -= dy; rect[3] -= dy; moved = true; }
                  }
                  placed.push_back(rect);
@@ -1906,7 +1912,7 @@ index 506d86f..cf75b30 100644
                      if (hovered_npc) *hovered_npc = unit->npc;
                      hovered = { nullptr, {} };              // the label names it: no second name
                  }
-@@ -219,19 +264,27 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
+@@ -219,19 +270,34 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
          }
          // Name over whatever the cursor points at, centred above it.
          if (hovered.first && (hovered.first->npc > -10 || hovered.first->npc <= -1000)) {   // monsters: their bar at the top
@@ -1921,9 +1927,16 @@ index 506d86f..cf75b30 100644
 +            const int y=box[1]-font.line_height()-2+(hovered.first->sprite&&scene.use_readable()?2:0);
 +            const d2mini::LootLabelComposite hover_blend(world,world_w,{x,y,x+font.measure(hovered_name),y+font.line_height()},hovered.first->sprite?g_loot_fade_amount:0,true);
 +            font.draw_tinted(world,std::uint32_t(world_w),kScreenHeight,pal,x,y,hovered_name,colour[0],colour[1],colour[2]);
-         }
++        }
 +        } // gameplay label scale
-+        if (g_loot_fade_amount > 0) d2mini::restore_opaque_alpha(world);
++        if (g_loot_fade_amount > 0) {
++            if (world_zoom) {
++                const int zw = d2mini::world_width(world_zoom), zh = zw * 3 / 4;
++                d2mini::restore_opaque_alpha_rect(world, world_w, (800 - zw) / 2, (600 - zh) / 2, zw, zh);
++            } else {
++                d2mini::restore_opaque_alpha(world);
++            }
+         }
          if (wide)
              for (std::size_t y = 0; y < kScreenHeight; ++y)
                  std::copy_n(world.begin() + std::ptrdiff_t((y * std::size_t(world_w) + std::size_t(off)) * 4), kScreenWidth * 4,
@@ -1936,7 +1949,7 @@ index 506d86f..cf75b30 100644
          if (inventory && hud_stats && class_idx >= 0 && class_idx < 7) wearer_value = d2d::game::wearer(scene, kUiToSaveClass[class_idx], *inventory, *hud_stats);
          const d2d::rules::Wearer* hover_wearer = wearer_value ? &*wearer_value : nullptr;
          if (inventory && class_idx >= 0 && class_idx < 7)
-@@ -260,12 +313,12 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
+@@ -260,12 +326,12 @@ void render_ingame(std::vector<std::uint8_t>& framebuffer,
              else
                  draw_storage(framebuffer, scene, *stash, scene.stash_panel[std::size_t(expansion_index)], scene.stash_layout[std::size_t(expansion_index)], d2d::d2s::item_panel::kStash,
                               mouse_x, mouse_y, hover_wearer);
