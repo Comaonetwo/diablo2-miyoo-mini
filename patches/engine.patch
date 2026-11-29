@@ -4902,14 +4902,17 @@ index a1c88ed..185e9a1 100644
  }  // namespace d2d::client
 diff --git a/apps/d2d/tile_blit.cpp b/apps/d2d/tile_blit.cpp
 new file mode 100644
-index 0000000..517585f
+index 0000000..7270bf6
 --- /dev/null
 +++ b/apps/d2d/tile_blit.cpp
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,284 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +#include "world_view.hpp"
 +#include <cstring>
 +#include "opaque_run.hpp"
++#if defined(__ARM_NEON)
++#include <arm_neon.h>
++#endif
 +namespace d2d::client {
 +namespace {
 +inline void paint_opaque_run(std::uint8_t* pixel,const std::uint8_t* indices,int count,const d2d::palette::Rgba* lookup){
@@ -4976,115 +4979,209 @@ index 0000000..517585f
 +    if(d2mini::world_occlusion.hides(screen_x,screen_y,int(tile.width),std::abs(tile.height)))return;
 +    // The subtile corners round the cell: a tile's pixels reach up to 6
 +    // subtiles before its top corner (tall floors) and 8 past.
-+    if (screen_x >= fb_width(framebuffer) || screen_x + tile.width <= 0
-+        || screen_y >= int(kScreenHeight) || screen_y + std::abs(tile.height) <= 0) return;
++    const int screen_w = fb_width(framebuffer);
++    const int left = std::max(0, -screen_x), right = std::min(int(tile.width), screen_w - screen_x);
++    const int first = std::max(0, -screen_y), last = std::min(std::abs(tile.height), int(kScreenHeight) - screen_y);
++    if (left >= right || first >= last) return;
 +    constexpr int kPatch = 16, kOrigin = 6;
-+    std::array<float, kPatch * kPatch> corners{};
++    std::array<std::uint8_t, kPatch * kPatch> raw_corners;
 +    int low = 255, high = 0;
-+    for (int j = 0; j < kPatch; ++j)
-+        for (int i = 0; i < kPatch; ++i) {
-+            const int value = light.grid.at(cell_x * 5 - kOrigin + i, cell_y * 5 - kOrigin + j);
-+            corners[std::size_t(j * kPatch + i)] = float(value);
-+            low = std::min(low, value); high = std::max(high, value);
++    const auto& grid = light.grid;
++    const int gx0 = cell_x * 5 - kOrigin - grid.origin_x;
++    const int gy0 = cell_y * 5 - kOrigin - grid.origin_y;
++    const int gsize = grid.grid_size;
++    const auto* gvals = grid.values.data();
++    if (gx0 >= 0 && gx0 + kPatch <= gsize && gy0 >= 0 && gy0 + kPatch <= gsize) {
++#if defined(__ARM_NEON)
++        uint8x16_t vmin = vdupq_n_u8(255), vmax = vdupq_n_u8(0);
++        for (int j = 0; j < kPatch; ++j) {
++            const uint8x16_t row = vld1q_u8(gvals + std::size_t(gy0 + j) * gsize + gx0);
++            vst1q_u8(raw_corners.data() + std::size_t(j) * kPatch, row);
++            vmin = vminq_u8(vmin, row);
++            vmax = vmaxq_u8(vmax, row);
 +        }
++        uint8x8_t min8 = vmin_u8(vget_low_u8(vmin), vget_high_u8(vmin));
++        min8 = vpmin_u8(min8, min8); min8 = vpmin_u8(min8, min8); min8 = vpmin_u8(min8, min8);
++        uint8x8_t max8 = vmax_u8(vget_low_u8(vmax), vget_high_u8(vmax));
++        max8 = vpmax_u8(max8, max8); max8 = vpmax_u8(max8, max8); max8 = vpmax_u8(max8, max8);
++        low = vget_lane_u8(min8, 0);
++        high = vget_lane_u8(max8, 0);
++#else
++        for (int j = 0; j < kPatch; ++j) {
++            const auto* src = gvals + std::size_t(gy0 + j) * gsize + gx0;
++            auto* dst = raw_corners.data() + std::size_t(j) * kPatch;
++            for (int i = 0; i < kPatch; ++i) {
++                const std::uint8_t v = src[i];
++                dst[i] = v;
++                if (v < low) low = v;
++                if (v > high) high = v;
++            }
++        }
++#endif
++    } else {
++        for (int j = 0; j < kPatch; ++j) {
++            const int cy = std::clamp(gy0 + j, 0, gsize - 1);
++            const auto* src = gvals + std::size_t(cy) * gsize;
++            auto* dst = raw_corners.data() + std::size_t(j) * kPatch;
++            for (int i = 0; i < kPatch; ++i) {
++                const std::uint8_t v = src[std::clamp(gx0 + i, 0, gsize - 1)];
++                dst[i] = v;
++                if (v < low) low = v;
++                if (v > high) high = v;
++            }
++        }
++    }
 +    const auto& pals = *light.pal;
 +    if (low >> 3 == high >> 3) { blit_dt1_tile(framebuffer, tile, pals[std::size_t(low >> 3)], screen_x, screen_y, alpha_all, hole); return; }
-+    // Screen offset from the top corner → subtiles into the cell: dx - dy =
++    std::array<float, kPatch * kPatch> corners;
++    for (std::size_t i = 0; i < kPatch * kPatch; ++i) corners[i] = float(raw_corners[i]);
++    // Screen offset from the top corner -> subtiles into the cell: dx - dy =
 +    // x / 80 cells, dx + dy = y / 40.
-+    auto level = [&](int offset_x, int offset_y) {
-+        const float along_x = float(offset_x) / (kIsoW / 2), along_y = float(offset_y) / (kIsoH / 2);
-+        const float grid_a = std::clamp((along_y + along_x) * 2.5f + kOrigin, 0.f, kPatch - 1.001f), grid_b = std::clamp((along_y - along_x) * 2.5f + kOrigin, 0.f, kPatch - 1.001f);
++    auto level_at = [&](int offset_x, float along_y) {
++        const float along_x = float(offset_x) / (kIsoW / 2);
++        const float grid_a = std::clamp((along_y + along_x) * 2.5f + kOrigin, 0.f, kPatch - 1.001f);
++        const float grid_b = std::clamp((along_y - along_x) * 2.5f + kOrigin, 0.f, kPatch - 1.001f);
 +        const int column = int(grid_a), row = int(grid_b);
 +        const float frac_a = grid_a - float(column), fb2 = grid_b - float(row);
 +        const float* corner = &corners[std::size_t(row * kPatch + column)];
 +        return std::size_t(int((corner[0] + (corner[1] - corner[0]) * frac_a) * (1 - fb2) + (corner[kPatch] + (corner[kPatch + 1] - corner[kPatch]) * frac_a) * fb2) >> 3);
 +    };
++    const int first_px = screen_x + left, last_px = screen_x + right - 1;
 +    // Wall lighting depends only on the screen column; reuse it across rows.
 +    // Zero means not sampled yet, levels 0..31 are stored as 1..32.
-+    if(!g_fast_render){
-+    std::array<std::uint8_t, kScreenWidth> wall_levels{};
-+    const int screen_w = fb_width(framebuffer);
-+    const int left = std::max(0, -screen_x), right = std::min(int(tile.width), screen_w - screen_x);
-+    const int first = std::max(0, -screen_y), last = std::min(std::abs(tile.height), int(kScreenHeight) - screen_y);
-+    for (int y = first; y < last; ++y) {
-+        const int pixel_y = screen_y + y;
-+        int last_group = INT32_MIN; std::size_t cached_light = 0;
-+        d2mini::world_occlusion.visible(screen_x+left,screen_x+right,screen_y+y,[&](int x0,int x1){
-+        tile.spans(std::size_t(y), x0-screen_x, x1-screen_x, [&](int x, const std::uint8_t* indices, int count) {
-+            auto* pixel = framebuffer.data() + (std::size_t(pixel_y) * screen_w + screen_x + x) * 4;
-+            for (int i = 0; i < count; ++i, pixel += 4) {
-+                const int pixel_x = screen_x + x + i;
-+                const int group = g_fast_render ? (pixel_x & ~3) : pixel_x;
-+                if (group != last_group) {
-+                    if (floor) cached_light = level(group - top_x, (g_fast_render ? (pixel_y & ~1) : pixel_y) - top_y);
-+                    else if (std::size_t(group) >= wall_levels.size()) cached_light = level(group - top_x, kIsoH / 2);
-+                    else {
-+                        auto& sample = wall_levels[std::size_t(group)];
-+                        if (!sample) sample = std::uint8_t(level(group - top_x, kIsoH / 2) + 1);
-+                        cached_light = sample - 1;
++    if (!g_fast_render) {
++        std::array<std::uint8_t, kScreenWidth> wall_levels;
++        if (!floor && first_px < int(kScreenWidth)) {
++            const int clear_end = std::min(last_px + 1, int(kScreenWidth));
++            std::fill_n(wall_levels.data() + first_px, std::size_t(clear_end - first_px), std::uint8_t{0});
++        }
++        const float wall_along_y = float(kIsoH / 2) / (kIsoH / 2);
++        const bool opaque = !hole && alpha_all >= 255;
++        for (int y = first; y < last; ++y) {
++            const int pixel_y = screen_y + y;
++            const float row_along_y = floor ? float(pixel_y - top_y) / (kIsoH / 2) : wall_along_y;
++            d2mini::world_occlusion.visible(screen_x + left, screen_x + right, pixel_y, [&](int x0, int x1) {
++            tile.spans(std::size_t(y), x0 - screen_x, x1 - screen_x, [&](int x, const std::uint8_t* indices, int count) {
++                auto* pixel = framebuffer.data() + (std::size_t(pixel_y) * screen_w + screen_x + x) * 4;
++                if (opaque) {
++                    if (floor) {
++                        for (int i = 0; i < count; ++i, pixel += 4) {
++                            auto col = pals[level_at(screen_x + x + i - top_x, row_along_y)][indices[i]];
++                            col.a = 255; std::memcpy(pixel, &col, 4);
++                        }
++                    } else {
++                        for (int i = 0; i < count; ++i, pixel += 4) {
++                            const int px = screen_x + x + i;
++                            std::size_t lvl;
++                            if (std::size_t(px) >= wall_levels.size()) lvl = level_at(px - top_x, wall_along_y);
++                            else {
++                                auto& sample = wall_levels[std::size_t(px)];
++                                if (!sample) sample = std::uint8_t(level_at(px - top_x, wall_along_y) + 1);
++                                lvl = sample - 1;
++                            }
++                            auto col = pals[lvl][indices[i]];
++                            col.a = 255; std::memcpy(pixel, &col, 4);
++                        }
 +                    }
-+                    last_group = group;
++                } else {
++                    for (int i = 0; i < count; ++i, pixel += 4) {
++                        const int px = screen_x + x + i;
++                        std::size_t lvl;
++                        if (floor) lvl = level_at(px - top_x, row_along_y);
++                        else if (std::size_t(px) >= wall_levels.size()) lvl = level_at(px - top_x, wall_along_y);
++                        else {
++                            auto& sample = wall_levels[std::size_t(px)];
++                            if (!sample) sample = std::uint8_t(level_at(px - top_x, wall_along_y) + 1);
++                            lvl = sample - 1;
++                        }
++                        const auto col = pals[lvl][indices[i]];
++                        const int alpha = hole ? hole->alpha(px, pixel_y, alpha_all) : alpha_all;
++                        pixel[0] = std::uint8_t((pixel[0] * (255 - alpha) + col.r * alpha) / 255);
++                        pixel[1] = std::uint8_t((pixel[1] * (255 - alpha) + col.g * alpha) / 255);
++                        pixel[2] = std::uint8_t((pixel[2] * (255 - alpha) + col.b * alpha) / 255);
++                        if (alpha >= 128) pixel[3] = 255;
++                    }
 +                }
-+                auto col = pals[cached_light][indices[i]];
-+                if (!hole && alpha_all >= 255) {col.a = 255; std::memcpy(pixel, &col, 4);}
-+                else {
-+                    const int alpha = hole ? hole->alpha(pixel_x, pixel_y, alpha_all) : alpha_all;
-+                    pixel[0] = std::uint8_t((pixel[0] * (255 - alpha) + col.r * alpha) / 255);
-+                    pixel[1] = std::uint8_t((pixel[1] * (255 - alpha) + col.g * alpha) / 255);
-+                    pixel[2] = std::uint8_t((pixel[2] * (255 - alpha) + col.b * alpha) / 255);
-+                    if(alpha>=128)pixel[3] = 255;
-+                }
-+            }
-+        });
-+        });
-+    }
++            });
++            });
++        }
 +        return;
 +    }
-+    std::array<std::uint8_t,kScreenWidth> wall_levels{};
 +    // Fast lighting samples one level per four screen pixels, so its cache
-+    // needs one byte per group rather than one byte per pixel.
-+    std::array<std::uint8_t,(kScreenWidth+3)/4> floor_levels{};
++    // needs one byte per group for only the tile's active group span.
++    std::array<std::uint8_t, (kScreenWidth + 3) / 4> levels;
 +#ifndef D2D_MIYOO
-+    std::array<std::uint8_t,kScreenWidth> legacy_floor_levels{};
++    std::array<std::uint8_t, kScreenWidth> legacy_floor_levels{};
 +#endif
-+    int floor_row=INT32_MIN;
-+    const int screen_w = fb_width(framebuffer);
-+    const int left = std::max(0, -screen_x), right = std::min(int(tile.width), screen_w - screen_x);
-+    const int first = std::max(0, -screen_y), last = std::min(std::abs(tile.height), int(kScreenHeight) - screen_y);
++    const int first_group = first_px >> 2;
++    const int last_group = std::min(last_px >> 2, int(levels.size()) - 1);
++    const std::size_t group_count = last_group >= first_group ? std::size_t(last_group - first_group + 1) : 0;
++    if (!floor && group_count > 0) std::fill_n(levels.data() + first_group, group_count, std::uint8_t{0});
++    int floor_row = INT32_MIN;
++    const float wall_along_y = float(kIsoH / 2) / (kIsoH / 2);
++    const bool opaque = !hole && alpha_all >= 255;
 +    for (int y = first; y < last; ++y) {
 +        const int pixel_y = screen_y + y;
-+        const int sampled_y=g_fast_render?(pixel_y&~1):pixel_y;
-+        if(floor&&g_fast_render&&floor_row!=sampled_y){
++        const int sampled_y = pixel_y & ~1;
++        if (floor && floor_row != sampled_y) {
 +#ifndef D2D_MIYOO
-+            if(g_bench_legacy_light_cache)legacy_floor_levels.fill(0);else
++            if (g_bench_legacy_light_cache) legacy_floor_levels.fill(0); else
 +#endif
-+            floor_levels.fill(0);floor_row=sampled_y;
++            if (group_count > 0) std::fill_n(levels.data() + first_group, group_count, std::uint8_t{0});
++            floor_row = sampled_y;
 +        }
-+        const auto sampled_level=[&](int group){
-+            if(!floor){if(std::size_t(group)>=wall_levels.size())return level(group-top_x,kIsoH/2);auto& cached=wall_levels[std::size_t(group)];if(!cached)cached=std::uint8_t(level(group-top_x,kIsoH/2)+1);return std::size_t(cached-1);}
-+            if(g_fast_render&&group>=0&&group<int(kScreenWidth)){
++        const float row_along_y = floor ? float(sampled_y - top_y) / (kIsoH / 2) : wall_along_y;
++        const auto sampled_level = [&](int group) -> std::size_t {
 +#ifndef D2D_MIYOO
-+                if(g_bench_legacy_light_cache){auto& cached=legacy_floor_levels[std::size_t(group)];if(!cached)cached=std::uint8_t(level(group-top_x,sampled_y-top_y)+1);return std::size_t(cached-1);}
-+#endif
-+                auto& cached=floor_levels[std::size_t(group/4)];if(!cached)cached=std::uint8_t(level(group-top_x,sampled_y-top_y)+1);return std::size_t(cached-1);
++            if (floor && g_bench_legacy_light_cache && group >= 0 && group < int(kScreenWidth)) {
++                auto& cached = legacy_floor_levels[std::size_t(group)];
++                if (!cached) cached = std::uint8_t(level_at(group - top_x, row_along_y) + 1);
++                return std::size_t(cached - 1);
 +            }
-+            return level(group-top_x,sampled_y-top_y);
++#endif
++            const std::size_t gidx = std::size_t(group >> 2);
++            if (group >= 0 && gidx < levels.size()) {
++                auto& cached = levels[gidx];
++                if (!cached) cached = std::uint8_t(level_at(group - top_x, row_along_y) + 1);
++                return std::size_t(cached - 1);
++            }
++            return level_at(group - top_x, row_along_y);
 +        };
-+        d2mini::world_occlusion.visible(screen_x+left,screen_x+right,pixel_y,[&](int x0,int x1){
-+        tile.spans(std::size_t(y),x0-screen_x,x1-screen_x,[&](int x,const std::uint8_t* indices,int count){
-+            auto* pixel=framebuffer.data()+(std::size_t(pixel_y)*screen_w+screen_x+x)*4;
-+            if(!hole&&alpha_all>=255&&g_fast_render){
-+                int i=0;while(i<count){const int px=screen_x+x+i,group=g_fast_render?(px&~3):px;
-+                    const int end=g_fast_render?std::min(count,i+4-(px&3)):i+1;
-+                    const auto* lookup=pals[sampled_level(group)].entries().data();
-+                    paint_opaque_run(pixel,indices+i,end-i,lookup);pixel+=(end-i)*4;i=end;
++        d2mini::world_occlusion.visible(screen_x + left, screen_x + right, pixel_y, [&](int x0, int x1) {
++        tile.spans(std::size_t(y), x0 - screen_x, x1 - screen_x, [&](int x, const std::uint8_t* indices, int count) {
++            if (count <= 0) return;
++            auto* pixel = framebuffer.data() + (std::size_t(pixel_y) * screen_w + screen_x + x) * 4;
++            if (opaque) {
++                int i = 0;
++                int px = screen_x + x;
++                int group = px & ~3;
++                std::size_t lvl = sampled_level(group);
++                while (i < count) {
++                    int end = std::min(count, i + 4 - (px & 3));
++                    std::size_t next_lvl = lvl;
++                    while (end < count) {
++                        group += 4;
++                        next_lvl = sampled_level(group);
++                        if (next_lvl != lvl) break;
++                        end = std::min(count, end + 4);
++                    }
++                    paint_opaque_run(pixel, indices + i, end - i, pals[lvl].entries().data());
++                    pixel += (end - i) * 4;
++                    i = end;
++                    px = screen_x + x + i;
++                    lvl = next_lvl;
 +                }
-+            }else{
-+                int previous=INT32_MIN;std::size_t sample=0;
-+                for(int i=0;i<count;++i,pixel+=4){const int px=screen_x+x+i,group=g_fast_render?(px&~3):px;
-+                    if(group!=previous){sample=sampled_level(group);previous=group;}
-+                    auto c=pals[sample][indices[i]];if(!hole&&alpha_all>=255){c.a=255;std::memcpy(pixel,&c,4);continue;}const int alpha=hole?hole->alpha(px,pixel_y,alpha_all):alpha_all;
-+                    pixel[0]=std::uint8_t((pixel[0]*(255-alpha)+c.r*alpha)/255);pixel[1]=std::uint8_t((pixel[1]*(255-alpha)+c.g*alpha)/255);pixel[2]=std::uint8_t((pixel[2]*(255-alpha)+c.b*alpha)/255);if(alpha>=128)pixel[3]=255;
++            } else {
++                int previous = INT32_MIN; std::size_t sample = 0;
++                for (int i = 0; i < count; ++i, pixel += 4) {
++                    const int px = screen_x + x + i, group = px & ~3;
++                    if (group != previous) { sample = sampled_level(group); previous = group; }
++                    const auto c = pals[sample][indices[i]];
++                    const int alpha = hole ? hole->alpha(px, pixel_y, alpha_all) : alpha_all;
++                    pixel[0] = std::uint8_t((pixel[0] * (255 - alpha) + c.r * alpha) / 255);
++                    pixel[1] = std::uint8_t((pixel[1] * (255 - alpha) + c.g * alpha) / 255);
++                    pixel[2] = std::uint8_t((pixel[2] * (255 - alpha) + c.b * alpha) / 255);
++                    if (alpha >= 128) pixel[3] = 255;
 +                }
 +            }
 +        });
