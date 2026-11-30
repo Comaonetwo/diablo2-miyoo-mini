@@ -8003,6 +8003,34 @@ index 0000000..beae191
 + ~DirectionDecodeTimer(){if(active)decode_profile.ns+=std::uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count());}
 +};
 +}
+diff --git a/components/drlg/drlg.hpp b/components/drlg/drlg.hpp
+index 33de795..6716dfc 100644
+--- a/components/drlg/drlg.hpp
++++ b/components/drlg/drlg.hpp
+@@ -66,6 +66,12 @@ inline const std::vector<Record> kAct4Outdoors = {
+     { Place::Beside, level_ids::kCityOfTheDamned, 2 } };
+ inline const std::vector<Record> kAct4Chaos = { { Place::Anchor, level_ids::kChaosSanctuary, -1 } };
+ 
++// Act 5's first outdoor chain: Harrogath (109) at (1000, 1000) and Bloody
++// Foothills (110) directly west at (760, 1000), both anchored by Levels.txt.
++inline const std::vector<Record> kAct5Outdoors = {
++    { Place::Anchor, level_ids::kHarrogath, -1 },
++    { Place::Anchor, level_ids::kBloodyFoothills, -1 } };
++
+ // Which (town dir, town flip, Blood Moor dir, Blood Moor flip) are allowed
+ // (0x6f1158), indexed dir + 4 flip + 8 bm_dir + 32 bm_flip.
+ inline constexpr std::array<std::uint8_t, 64> kTownAllowed = {
+@@ -291,6 +297,10 @@ inline std::vector<Placed> act4_layout(const LevelDefs& defs, d2d::rules::Rng ac
+     return outdoors;
+ }
+ 
++inline std::vector<Placed> act5_layout(const LevelDefs& defs, d2d::rules::Rng act_seed) {
++    return place_chain(kAct5Outdoors, defs, act_seed, false, false);
++}
++
+ // Lut Gholein's preset file (LvlPrest File1 / File2): the side the Rocky
+ // Waste went (FUN_006772c0 reads the next record's dir for level 40):
+ // 1 left, 2 above.
 diff --git a/components/drlg/maze.hpp b/components/drlg/maze.hpp
 index da144b6..30fc1bf 100644
 --- a/components/drlg/maze.hpp
@@ -8017,7 +8045,7 @@ index da144b6..30fc1bf 100644
      std::vector<Unit> units;
      if (rolled) {
 diff --git a/components/drlg/outdoor.hpp b/components/drlg/outdoor.hpp
-index 34d8183..bf7fcd6 100644
+index 34d8183..3c18b14 100644
 --- a/components/drlg/outdoor.hpp
 +++ b/components/drlg/outdoor.hpp
 @@ -22,14 +22,83 @@
@@ -8114,7 +8142,46 @@ index 34d8183..bf7fcd6 100644
  };
  struct OutdoorData {
      std::unordered_map<int, Preset> presets;           // by Def
-@@ -1362,7 +1431,7 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
+@@ -1096,6 +1165,19 @@ struct Gen {
+         for (int i = 0; i < 25; ++i)
+             place((i % 5) * 3, (i / 5) * 3, kChaosPresets[std::size_t(i)], -1, false);
+     }
++    // ---- act 5's Bloody Foothills (LevelType 30, level 110): 240x48 = fifteen
++    // 16x48 strips. West end is Siege To Barricade (879), east end touching
++    // Harrogath is Siege To Town (865), and the 13 middle strips (866..878) are
++    // shuffled on the level seed.
++    void lay_siege() {
++        place(0, 0, 879, -1, false);
++        std::array<int, 13> strips{ 866, 867, 868, 869, 870, 871, 872, 873, 874, 875, 876, 877, 878 };
++        for (int i = int(strips.size()) - 1; i > 0; --i)
++            std::swap(strips[std::size_t(i)], strips[std::size_t(seed(i + 1))]);
++        for (int i = 0; i < int(strips.size()); ++i)
++            place((i + 1) * 2, 0, strips[std::size_t(i)], -1, false);
++        place(28, 0, 865, -1, false);
++    }
+     void fills() {
+         auto any = [&](int def) { anywhere(def, -1, 0, 0xf); };
+         switch (level.rect.level) {
+@@ -1294,13 +1376,17 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
+     const bool wild = id >= level_ids::kBloodMoor && id <= level_ids::kTamoeHighland;
+     const bool desert = gen.is_desert(), act3 = id >= level_ids::kSpiderForest && id <= level_ids::kTravincal;
+     const bool act4 = gen.is_mesa() || gen.is_chaos();
+-    if (!wild && !desert && !act3 && !act4 && id != level_ids::kBurialGrounds && id != level_ids::kMooMooFarm) gen.note("drlg: outdoor level " + std::to_string(id) + " not implemented");
++    const bool act5_siege = id == level_ids::kBloodyFoothills;
++    if (!wild && !desert && !act3 && !act4 && !act5_siege && id != level_ids::kBurialGrounds && id != level_ids::kMooMooFarm) gen.note("drlg: outdoor level " + std::to_string(id) + " not implemented");
+     gen.neighbours();
+     gen.outline();
+     if (act3) {                                                                           // FUN_0067f450: no borders
+         gen.contacts();
+         if (gen.is_jungle()) gen.lay_jungle();
+         gen.lay_kurast();
++    } else if (act5_siege) {
++        gen.contacts();
++        gen.lay_siege();
+     } else if (act4) {                                                                    // FUN_0067e890: the sanctuary has no borders
+         gen.contacts();
+         if (gen.is_chaos()) gen.lay_chaos();
+@@ -1362,7 +1448,7 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
                  if (!preset) { gen.note("drlg: LvlPrest def " + std::to_string(def) + " missing"); continue; }
                  (void)gen.seed(preset->files);                   // FUN_00666ed0: rolled, then replaced
                  const int file = int((flags >> 16) & 0xf);
@@ -8124,7 +8191,7 @@ index 34d8183..bf7fcd6 100644
                  const bool rolled = map && (preset->scan || preset->pops);
                  std::vector<Unit> units;
 diff --git a/components/drlg/outdoor_data.hpp b/components/drlg/outdoor_data.hpp
-index 3a3cea9..7105322 100644
+index 3a3cea9..71937c5 100644
 --- a/components/drlg/outdoor_data.hpp
 +++ b/components/drlg/outdoor_data.hpp
 @@ -44,18 +44,22 @@ struct OutdoorAssets {
@@ -8157,7 +8224,12 @@ index 3a3cea9..7105322 100644
      };
      assets.levels = table("Levels.txt");
      assets.lvl_types = table("LvlTypes.txt");
-@@ -85,7 +89,7 @@ template <class Read> void load_outdoor_assets(OutdoorAssets& assets, Read&& rea
+@@ -81,11 +85,11 @@ template <class Read> void load_outdoor_assets(OutdoorAssets& assets, Read&& rea
+     for (std::size_t row = 0; row < prest.size(); ++row) {
+         const int def = to_int(prest.get(row, "Def"));
+         const auto name = prest.get(row, std::optional<std::size_t>{ 0 });
+-        if (def < 1 || !(name.starts_with("Act 1 - ") || name.starts_with("Act 2 - ") || name.starts_with("Act 3 - ") || name.starts_with("Act 4 - "))) continue;   // acts 1 to 4's presets
++        if (def < 1 || !(name.starts_with("Act 1 - ") || name.starts_with("Act 2 - ") || name.starts_with("Act 3 - ") || name.starts_with("Act 4 - ") || name.starts_with("Act 5 - "))) continue;   // acts 1 to 5's presets
          Preset preset{ to_int(prest.get(row, "SizeX")), to_int(prest.get(row, "SizeY")), to_int(prest.get(row, "Files")),
                    to_int(prest.get(row, "Scan")), to_int(prest.get(row, "Pops")),
                    to_int(prest.get(row, "LevelId")), to_int(prest.get(row, "KillEdge")), std::uint32_t(std::stoul("0" + std::string(prest.get(row, "Dt1Mask")))), {} };
@@ -8188,6 +8260,24 @@ index 3a3cea9..7105322 100644
      };
      for (std::size_t row = 0; row < assets.lvl_types.size(); ++row)
          if (to_int(assets.lvl_types.get(row, "Id"), -1) == type)
+@@ -204,7 +210,7 @@ inline OutdoorLevel outdoor_level(const d2d::txt::Table& levels, const std::vect
+         return nullptr;
+     };
+     if (const auto* placement = placed(id)) level.rect = *placement;
+-    if (const auto* town = placed(id >= level_ids::kPandemoniumFortress ? level_ids::kPandemoniumFortress : id >= level_ids::kKurastDocks ? level_ids::kKurastDocks : id >= level_ids::kLutGholein ? level_ids::kLutGholein : 1)) level.town = *town;
++    if (const auto* town = placed(id >= level_ids::kHarrogath ? level_ids::kHarrogath : id >= level_ids::kPandemoniumFortress ? level_ids::kPandemoniumFortress : id >= level_ids::kKurastDocks ? level_ids::kKurastDocks : id >= level_ids::kLutGholein ? level_ids::kLutGholein : 1)) level.town = *town;
+     const auto row = level_row(levels, id);
+     if (!row) return level;
+     level.sub_type = to_int(levels.get(*row, "SubType"), -1);
+@@ -222,7 +228,7 @@ inline OutdoorLevel outdoor_level(const d2d::txt::Table& levels, const std::vect
+         for (int i = 0; i < 8; ++i)
+             if (vis[std::size_t(i)] == 0 && warp[std::size_t(i)] == -1) { vis[std::size_t(i)] = other; return; }
+     };
+-    for (const auto* chain : { &kAct1Outdoors, &kAct1Highlands, &kAct2Outdoors, &kAct2Canyon, &kAct4Outdoors, &kAct4Chaos })
++    for (const auto* chain : { &kAct1Outdoors, &kAct1Highlands, &kAct2Outdoors, &kAct2Canyon, &kAct4Outdoors, &kAct4Chaos, &kAct5Outdoors })
+         for (const auto& record : *chain) {
+             if (record.link < 0) continue;
+             const int other = (*chain)[std::size_t(record.link)].level;
 diff --git a/components/drlg/room_tiles.hpp b/components/drlg/room_tiles.hpp
 index 2628f67..d668d74 100644
 --- a/components/drlg/room_tiles.hpp
@@ -14179,7 +14269,7 @@ index 38ac389..6e2ca73 100644
      if (placement != layout.end())
          for (const auto& other_placement : layout)
 diff --git a/components/game/gamedata.hpp b/components/game/gamedata.hpp
-index d1a0c24..3650a3d 100644
+index d1a0c24..8649b27 100644
 --- a/components/game/gamedata.hpp
 +++ b/components/game/gamedata.hpp
 @@ -111,6 +111,7 @@ struct Npc {
@@ -14324,7 +14414,23 @@ index d1a0c24..3650a3d 100644
      // ItemStatCost.txt description columns, by stat ID, and what the skill
      // descfuncs need: skill name keys by skill ID, CharStats strings by class.
      struct StatDesc {
-@@ -616,9 +664,17 @@ struct GameData {
+@@ -581,6 +629,7 @@ struct GameData {
+     std::vector<d2d::drlg::Placed> act2_layout;        // act 2's (its own act tiles: the acts overlap)
+     d2d::drlg::Act3Layout act3_layout;                 // act 3's, and its jungle's cells
+     std::vector<d2d::drlg::Placed> act4_layout;        // act 4's
++    std::vector<d2d::drlg::Placed> act5_layout;        // act 5's
+     // The layout level `id`'s act placed it in (empty for acts not laid out).
+     [[nodiscard]] const std::vector<d2d::drlg::Placed>& layout_of(int id) const {
+         static const std::vector<d2d::drlg::Placed> kNone;
+@@ -589,6 +638,7 @@ struct GameData {
+             case 1: return act2_layout;
+             case 2: return act3_layout.levels;
+             case 3: return act4_layout;
++            case 4: return act5_layout;
+             default: return kNone;
+         }
+     }
+@@ -616,9 +666,17 @@ struct GameData {
      struct MonSound {
          std::array<int, 2> attack{}, weapon{}, att_del{}, wea_del{}, att_prb{ 100, 100 };
          int hit = 0, death = 0, hit_del = 0, death_del = 0;
@@ -14342,7 +14448,7 @@ index d1a0c24..3650a3d 100644
      fs::path data_dir;                                  // the MPQs' folder
      // CharStats WalkVelocity / RunVelocity by d2s class. Running adds
      // run*100/walk - 100 to velocitypercent (FUN_00620e80): +50%.
-@@ -635,27 +691,29 @@ struct GameData {
+@@ -635,27 +693,29 @@ struct GameData {
      // (FUN_0064b860), ToHit (rolls the attack rating), CollideKill (spent on
      // its first hit; else flies through), Pierce (may fly on, stat 328 %),
      // pSrvHitFunc (+0x0e, table 0x73c840) and its sHitPar1 (+0x4c).
@@ -14377,7 +14483,19 @@ index d1a0c24..3650a3d 100644
      Npc town_portal;                                       // object 59 (TP): a town portal's look and light
      std::unordered_map<std::string, std::string> thrown;   // a throwing weapon's code: its Missiles.txt row (weapons.txt missiletype)
      std::vector<std::size_t> mon_bin;                  // game.exe's MonStats unit ids -> rows (no Expansion row)
-@@ -809,6 +867,7 @@ struct CofAnim { d2d::cof::Cof cof; GameData::AnimTiming timing; std::string pat
+@@ -799,16 +859,17 @@ struct GameData::LevelBuilder {
+ // The levels d2d builds so far: Act 1's (the town is GameData::town),
+ // Act 2's, Kurast Docks (75: Meshif's boat lands there), the jungle
+ // (76-78), Kurast up to Travincal (79-83) and its dungeons (84-102),
+-// and Act 4 (103-108).
++// and Act 4 (103-108), plus experimental Act 5 entry (109-110).
+ constexpr std::array kBuiltLevels{ 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
+                                     56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83,
+-                                    84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108 };
++                                    84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110 };
+ 
+ // A composite's COF and timing (the World's part of a composite).
+ struct CofAnim { d2d::cof::Cof cof; GameData::AnimTiming timing; std::string path; bool ok = false; };
  CofAnim open_cof(const d2d::mpq::Stack& mpqs, const std::string& path);
  CofAnim player_cof(const d2d::mpq::Stack& mpqs, const std::vector<d2d::compcode::Entry>& comp, int cls, int mode,
                     const std::array<std::uint8_t, 32>& gfx);
@@ -14385,7 +14503,7 @@ index d1a0c24..3650a3d 100644
  CofAnim npc_cof(const d2d::mpq::Stack& mpqs, const Npc& npc, std::string_view mode);
  
  std::vector<std::string> split_variants(std::string_view text);
-@@ -942,7 +1001,7 @@ void finish_level(Level& level);
+@@ -942,7 +1003,7 @@ void finish_level(Level& level);
  [[nodiscard]] inline bool in_town(const Level* level) { return level && d2d::rules::level_ids::is_town(level->id); }
  // A town's spawn spots from its DS1 specials: Level::start, portal_spot.
  void find_spawn_spots(Level& level);
@@ -14395,7 +14513,7 @@ index d1a0c24..3650a3d 100644
                              const std::vector<d2d::drlg::Outdoor::RoomSeed>& made, const std::vector<d2d::drlg::PlainRoom>& plain,
                              std::vector<std::string>& notes);
 diff --git a/components/game/gamedata_load.cpp b/components/game/gamedata_load.cpp
-index 959440a..861cfda 100644
+index 959440a..f888ff0 100644
 --- a/components/game/gamedata_load.cpp
 +++ b/components/game/gamedata_load.cpp
 @@ -33,6 +33,7 @@
@@ -14418,7 +14536,15 @@ index 959440a..861cfda 100644
          } catch (const std::exception& error) {
              d2d::log::warn("world: {}: {}", mpq_path, error.what());
          }
-@@ -184,6 +183,7 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -116,6 +115,7 @@ void place_act1(GameData& game_data, d2d::mpq::Stack& mpqs, const d2d::drlg::Out
+     game_data.act2_layout = d2d::drlg::act2_layout(d2d::drlg::level_defs(act1.levels), d2d::drlg::act_seed(map_seed));
+     game_data.act3_layout = d2d::drlg::act3_layout(d2d::drlg::level_defs(act1.levels), d2d::drlg::act_seed(map_seed));
+     game_data.act4_layout = d2d::drlg::act4_layout(d2d::drlg::level_defs(act1.levels), d2d::drlg::act_seed(map_seed));
++    game_data.act5_layout = d2d::drlg::act5_layout(d2d::drlg::level_defs(act1.levels), d2d::drlg::act_seed(map_seed));
+ }
+ 
+ // Monster tables (MonStats, MonStats2, MonLvl), unique names and mods, and
+@@ -184,6 +184,7 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          type_info.trans_lvl = num(text("TransLvl"));
          type_info.spawn = text("spawn"); type_info.spawn_mode = text("spawnmode"); type_info.spawn_x = num(text("spawnx")); type_info.spawn_y = num(text("spawny"));
          type_info.undead = text("hUndead") == "1" || text("lUndead") == "1"; type_info.low_undead = text("lUndead") == "1"; type_info.demon = text("demon") == "1";
@@ -14426,7 +14552,7 @@ index 959440a..861cfda 100644
          for (int element = 0; element < 3; ++element) {
              static constexpr std::array<std::string_view, 5> kEl = { "fire", "ltng", "cold", "pois", "mag" };
              const std::string element_prefix = "El" + std::to_string(element + 1);
-@@ -224,7 +224,12 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -224,7 +225,12 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
              const auto monstats2_row = found->second;
              type_info.size = std::max(num(ms2.get(monstats2_row, "SizeX")), 1); type_info.footprint = num(ms2.get(monstats2_row, "SizeX")) > 0; type_info.melee_rng = num(ms2.get(monstats2_row, "MeleeRng"));
              type_info.base_w = ms2.get(monstats2_row, "BaseW");
@@ -14439,7 +14565,7 @@ index 959440a..861cfda 100644
              type_info.pieces = num(ms2.get(monstats2_row, "TotalPieces"));
              type_info.spawn_col = num(ms2.get(monstats2_row, "spawnCol"));
              for (std::size_t layer = 0; layer < 16; ++layer) {
-@@ -235,6 +240,18 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -235,6 +241,18 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          }
          game_data.mon_npc[row_index] = monster_npc(game_data, monstats, ms2, ms2_rows, row_index);
      }
@@ -14458,7 +14584,7 @@ index 959440a..861cfda 100644
      // MonLvl: the LoD columns (L-*); normal matches the classic ones.
      for (std::size_t row_index = 0; row_index < monlvl.size(); ++row_index) {
          const int level = num(monlvl.get(row_index, "Level"));
-@@ -256,6 +273,9 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -256,6 +274,9 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          GameData::MonSound sounds{ { id("Attack1"), id("Attack2") }, { id("Weapon1"), id("Weapon2") }, { number("Att1Del"), number("Att2Del") },
                             { number("Wea1Del"), number("Wea2Del") }, { number("Att1Prb"), number("Att2Prb") }, id("HitSound"), id("DeathSound"),
                             number("HitDelay"), number("DeaDelay") };
@@ -14468,7 +14594,7 @@ index 959440a..861cfda 100644
          game_data.mon_sounds.emplace(std::string(snd.get(row_index, "Id")), sounds);
      }
      // Missiles.txt, the rows monsters and skills fire.
-@@ -271,13 +291,13 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -271,13 +292,13 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
      }
      // Thrown weapons' rows (weapons.txt missiletype: Missiles.txt Id), for
      // Double Throw.
@@ -14485,7 +14611,7 @@ index 959440a..861cfda 100644
          for (const auto& [id, code] : thrown_ids)
              for (std::size_t row_index = 0; row_index < missiles_table.size(); ++row_index)
                  if (num(missiles_table.get(row_index, "Id")) == id) game_data.thrown[code] = std::string(missiles_table.get(row_index, "Missile"));
-@@ -294,26 +314,33 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -294,26 +315,33 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
      for (std::size_t row_index = 0; row_index < missiles_table.size(); ++row_index) {
          auto number = [&](std::string column) { return num(missiles_table.get(row_index, column)); };
          const std::string name(missiles_table.get(row_index, "Missile"));
@@ -14522,7 +14648,7 @@ index 959440a..861cfda 100644
              missile_info.emin_lev[std::size_t(i)] = number("MinELev" + std::to_string(i + 1));
              missile_info.emax_lev[std::size_t(i)] = number("MaxELev" + std::to_string(i + 1));
          }
-@@ -394,7 +421,7 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -394,7 +422,7 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
      game_data.mon_bin = ms_bin;
      game_data.mon_is_npc.resize(monstats.size());
      for (std::size_t row_index = 0; row_index < monstats.size(); ++row_index) game_data.mon_is_npc[row_index] = monstats.get(row_index, "npc") == "1";
@@ -14531,7 +14657,7 @@ index 959440a..861cfda 100644
  }
  
  void load_skills(GameData& game_data, const d2d::mpq::Stack& mpqs) {
-@@ -435,6 +462,17 @@ void load_skills(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -435,6 +463,17 @@ void load_skills(GameData& game_data, const d2d::mpq::Stack& mpqs) {
              }
              return out;
          };
@@ -14549,7 +14675,7 @@ index 959440a..861cfda 100644
          skill_row.id = id;
          skill_row.name = text("skill"); skill_row.cls = text("charclass"); skill_row.desc = text("skilldesc");
          skill_row.srvstfunc = d2d::rules::ServerStartFunction(number("srvstfunc")); skill_row.srvdofunc = d2d::rules::ServerDoFunction(number("srvdofunc"));
-@@ -448,8 +486,9 @@ void load_skills(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -448,8 +487,9 @@ void load_skills(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          for (int i = 0; i < 4; ++i) skill_row.calc[std::size_t(i)] = calc("calc" + std::to_string(i + 1));
          for (int i = 0; i < 8; ++i) skill_row.par[std::size_t(i)] = number("Param" + std::to_string(i + 1));
          skill_row.hitshift = number("HitShift"); skill_row.srcdam = text("SrcDam").empty() ? 128 : number("SrcDam"); skill_row.srcdam_raw = number("SrcDam");
@@ -14560,7 +14686,7 @@ index 959440a..861cfda 100644
          for (int i = 0; i < 5; ++i) {
              skill_row.sumskill[std::size_t(i)] = text("sumskill" + std::to_string(i + 1));
              skill_row.sumsk_calc[std::size_t(i)] = calc("sumsk" + std::to_string(i + 1) + "calc");
-@@ -598,6 +637,7 @@ void load_npcs(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -598,6 +638,7 @@ void load_npcs(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          Level portal_level;
          add(portal_level, 59, 0, 0);                          // the town portal
          if (!portal_level.npcs.empty()) game_data.town_portal = std::move(portal_level.npcs[0]);
@@ -14568,7 +14694,7 @@ index 959440a..861cfda 100644
      }
      for (const auto& object : game_data.town.ds1.objects())
          if (object.type == d2d::rules::unit_type::kObject && object.id >= 0 && object.id < 150) add(game_data.town, kObjPreset[0][std::size_t(object.id)], object.x, object.y);   // act 1
-@@ -682,6 +722,10 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -682,6 +723,10 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
      if (const auto states_table = txt("States"); states_table.size() > 0)
          for (std::size_t row = 0; row < states_table.size(); ++row) {
              GameData::StateInfo state;
@@ -14579,7 +14705,7 @@ index 959440a..861cfda 100644
              const auto shift = states_table.get(row, "colorshift");
              state.shift = shift.empty() ? -1 : std::atoi(std::string(shift).c_str());
              state.pri = std::atoi(std::string(states_table.get(row, "colorpri")).c_str());
-@@ -712,13 +756,20 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -712,13 +757,20 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
      if (const auto difficulty_table = txt("DifficultyLevels"); difficulty_table.size() >= 3)
          for (std::size_t row = 0; row < 3; ++row) {
              game_data.resist_penalty[row] = std::stoll(std::string(difficulty_table.get(row, "ResistPenalty")));
@@ -14601,7 +14727,7 @@ index 959440a..861cfda 100644
      for (const auto* table : { &weapons, &armor, &misc })
          for (std::size_t row = 0; row < table->size(); ++row)
              game_data.rules.item_info[std::string(table->get(row, "code"))] = {
-@@ -731,7 +782,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -731,7 +783,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                  table == &weapons && table->get(row, "2handed") == "1", table == &weapons && table->get(row, "1or2handed") == "1",
                  std::atoi(std::string(table->get(row, "reqstr")).c_str()), std::atoi(std::string(table->get(row, "reqdex")).c_str()),
                  std::atoi(std::string(table->get(row, "levelreq")).c_str()), std::string(table->get(row, "flippyfile")),
@@ -14610,7 +14736,7 @@ index 959440a..861cfda 100644
      std::vector<std::string> type_order;
      for (std::size_t row = 0; row < types.size(); ++row) {
          const std::string code(types.get(row, "Code"));
-@@ -744,9 +795,11 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -744,9 +796,11 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
              types.get(row, "TreasureClass") == "1", std::atoi(std::string(types.get(row, "Rarity")).c_str()) };
          auto& item_type = game_data.rules.types[code];
          item_type.throwable = types.get(row, "Throwable") == "1";
@@ -14622,7 +14748,7 @@ index 959440a..861cfda 100644
          item_type.max_sock = { std::atoi(std::string(types.get(row, "MaxSock1")).c_str()), std::atoi(std::string(types.get(row, "MaxSock25")).c_str()),
                                 std::atoi(std::string(types.get(row, "MaxSock40")).c_str()) };
          static constexpr std::string_view kStaffCls[] = { "ama", "sor", "nec", "pal", "bar", "dru", "ass" };
-@@ -795,6 +848,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -795,6 +849,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                                            number("bitfield1"), number("quest") > 0, number("unique") > 0, number("spawnstack"),
                                            table == &misc ? 0 : number("rarity") };
                  auto& base = game_data.rules.item_base[code];
@@ -14631,7 +14757,7 @@ index 959440a..861cfda 100644
                  base.gem_sockets = number("gemsockets");
                  base.auto_prefix = table == &misc ? 0 : number("auto prefix");
                  base.nightmare_upgrade = std::string(table->get(row, "NightmareUpgrade"));
-@@ -820,13 +875,22 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -820,13 +876,22 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                      if (vendor_item.max > 0 || vendor_item.magic_max > 0) game_data.rules.vendor_items[vendor].push_back(std::move(vendor_item));
                  }
              }
@@ -14655,7 +14781,7 @@ index 959440a..861cfda 100644
              else if (stat1 == "manarecovery") potion.mana = number("calc1");
              else if (stat1 == "hitpoints" && stat2 == "mana") { potion.life = number("calc1"); potion.mana = number("calc2"); potion.percent = true; }
              else if (misc.get(row, "pSpell") == "6") {             // antidote / thawing: the states they clear (cstate1/2)
-@@ -928,18 +992,24 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -928,18 +993,24 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                      if (found == prop.end()) continue;
                      auto num = [&](const char* column) { return std::atoi(std::string(gems_table.get(row, pre + column)).c_str()); };
                      const int par = num("Param"), minimum = num("Min"), maximum = num("Max");
@@ -14682,7 +14808,7 @@ index 959440a..861cfda 100644
                      }
                  }
      }
-@@ -967,6 +1037,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -967,6 +1038,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                  game_data.rules.skill_itype[id] = std::string(table.get(row, "itypea1"));
                  if (id >= game_data.rules.skill_levels.size()) game_data.rules.skill_levels.resize(id + 1);
                  game_data.rules.skill_levels[id] = { std::atoi(std::string(table.get(row, "reqlevel")).c_str()), std::atoi(std::string(table.get(row, "maxlvl")).c_str()) };
@@ -14691,7 +14817,7 @@ index 959440a..861cfda 100644
              }
          }
          const auto charstats_table = txt("CharStats");
-@@ -1080,10 +1152,11 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1080,10 +1153,11 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          game_data.rules.suffix_cost = pairs("MagicSuffix", "multiply", "add", true);
          game_data.rules.unique_cost = pairs("UniqueItems", "cost mult", "cost add", false);
          game_data.rules.set_cost    = pairs("SetItems", "cost mult", "cost add", false);
@@ -14707,7 +14833,7 @@ index 959440a..861cfda 100644
              for (const auto& level : pairs(file_name, column, column, all)) target->push_back(level.first);
          // Item generation (components/rules generate_item / gamble_item).
          auto num = [](std::string_view text) { return std::atoi(std::string(text).c_str()); };
-@@ -1254,7 +1327,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1254,7 +1328,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          if (const auto difficulty_table = txt("DifficultyLevels"); difficulty_table.size() >= 3)
              for (std::size_t row = 0; row < 3; ++row)
                  game_data.rules.gamble_rates[row] = { num(difficulty_table.get(row, "GambleRare")), num(difficulty_table.get(row, "GambleSet")),
@@ -14716,7 +14842,7 @@ index 959440a..861cfda 100644
          if (auto bytes = mpqs.try_read(R"(data\global\excel\npc.txt)")) {
              const d2d::txt::Table table(*bytes);
              for (std::size_t row = 0; row < table.size(); ++row) {
-@@ -1285,6 +1358,21 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1285,6 +1359,21 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          std::ranges::sort(runewords);
          for (auto& [number, key] : runewords) item_names.runeword.push_back(std::move(key));
      }
@@ -14738,7 +14864,7 @@ index 959440a..861cfda 100644
      // inventory.txt "<Class>2" rows are the 800x600 layouts.
      const auto inv = txt("inventory");
      for (std::size_t row = 0; row < inv.size(); ++row) {
-@@ -1343,6 +1431,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1343,6 +1432,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                      class_skill.col = num(desc.get(found->second, "SkillColumn"));
                      class_skill.icon = num(desc.get(found->second, "IconCel"));
                      class_skill.name = std::string(desc.get(found->second, "str name"));
@@ -14747,7 +14873,7 @@ index 959440a..861cfda 100644
                  }
                  names.emplace_back(skills.get(row, "skill"));
                  list.push_back(std::move(class_skill));
-@@ -1421,7 +1511,10 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
+@@ -1421,7 +1512,10 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
          d2d::mpq::Stack mpqs;
          auto push = [&](const fs::path& path) {
              mpqs.push(path);
@@ -14759,7 +14885,7 @@ index 959440a..861cfda 100644
          };
          // 1.14d's patch layer ranks above everything (game.exe opens
          // patch_d2.mpq first). An explicit patch (d2d.cfg `patch =`, which
-@@ -1462,8 +1555,8 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
+@@ -1462,8 +1556,8 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
          // silent in load_scene and per-class loaders skip on miss.
          if (const auto d2char = find("d2char.mpq")) push(*d2char);
          // Sounds: expansion speech, speech, effects, music (Sounds.txt paths).
@@ -14770,7 +14896,7 @@ index 959440a..861cfda 100644
              if (const auto path = find(name)) push(*path);
          if (patched) check_patch_layer(mpqs);
  
-@@ -1506,7 +1599,16 @@ void load_game_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1506,7 +1600,16 @@ void load_game_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
  void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t map_seed) {
      const auto start_ms = d2d::log::ms();
      auto act1 = std::make_unique<d2d::drlg::OutdoorAssets>();
@@ -14788,7 +14914,7 @@ index 959440a..861cfda 100644
      place_act1(game_data, mpqs, *act1, map_seed);
      // The other levels build when they're first wanted (GameData::level).
      game_data.builder = std::make_shared<GameData::LevelBuilder>();
-@@ -1514,6 +1616,12 @@ void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t m
+@@ -1514,6 +1617,12 @@ void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t m
      load_npcs(game_data, mpqs);
      load_monsters(game_data, mpqs);
      load_skills(game_data, mpqs);
@@ -14801,7 +14927,7 @@ index 959440a..861cfda 100644
      d2d::log::info("Loading game data... done ({} ms)", d2d::log::ms() - start_ms);
      d2d::log::info("  Items: {}; sounds: {}; town NPCs/objects: {}",
                     game_data.item_tables ? "tables loaded" : "no item tables",
-@@ -1535,8 +1643,9 @@ std::optional<GameData> load_game_data(const fs::path& data_dir, const fs::path&
+@@ -1535,8 +1644,9 @@ std::optional<GameData> load_game_data(const fs::path& data_dir, const fs::path&
  }
  
  // A new game's seed and difficulty (the mazes' room counts, LvlMaze Rooms(N) / Rooms(H)).
@@ -14813,7 +14939,7 @@ index 959440a..861cfda 100644
      for (auto& [id, job] : game_data.builder->jobs) job.wait();
      game_data.builder->jobs.clear();
      game_data.difficulty = difficulty;                  // the builds read it (build_maze): after they're done
-@@ -1546,9 +1655,23 @@ void set_map_seed(GameData& game_data, std::uint32_t seed, int difficulty) {
+@@ -1546,9 +1656,23 @@ void set_map_seed(GameData& game_data, std::uint32_t seed, int difficulty) {
                  .night_ambience = old.night_ambience, .day_event = old.day_event, .night_event = old.night_event,
                  .event_delay = old.event_delay, .light = old.light, .rain = old.rain };
      game_data.town = std::move(town);
@@ -16392,7 +16518,7 @@ index 21e252e..91308de 100644
              d2d::log::info("The Seven Tombs: Tyrael's portal");
          } else if (heard.take_staff) {
 diff --git a/components/game/world_quests_act4.cpp b/components/game/world_quests_act4.cpp
-index f0df332..38919a9 100644
+index f0df332..e371083 100644
 --- a/components/game/world_quests_act4.cpp
 +++ b/components/game/world_quests_act4.cpp
 @@ -212,7 +212,7 @@ auto World::act4_update(std::uint32_t now_ms) -> void {
@@ -16413,6 +16539,24 @@ index f0df332..38919a9 100644
          const Npc* forge = nullptr;
          if (river)
              if (const auto found = std::ranges::find(river->npcs, d2d::rules::operate_fn::kHellforge, &Npc::operate_fn); found != river->npcs.end()) forge = &*found;
+@@ -345,11 +345,15 @@ auto World::act4_operate(int npc_index, std::uint32_t now_ms) -> bool {
+         }
+         // Tyrael's portal (OperateFn 73, FUN_005b5880): LoD, Terror's End done or
+         // in this game: word 0x1c bits 0 and 13, then to Harrogath (109).
+-        // ponytail: Act 5 isn't built; it stops here.
+         if (object.operate_fn == kLastPortal) {
+             if (!character.header.expansion() || (!d2d::rules::quest::bit(quests(), d2d::rules::TerrorQuest::kQuest, 0) && !d2d::rules::quest::bit(quests(), d2d::rules::TerrorQuest::kQuest, 13))) return true;
++            const Level* harrogath = game_data->level(d2d::rules::level_ids::kHarrogath);
++            if (!harrogath || harrogath->start.first < 0) { d2d::log::warn("Harrogath didn't build; Tyrael's portal stays shut"); return true; }
+             if (!d2d::rules::quest::bit(quests(), 0x1c, 0)) { d2d::rules::quest::set(quests(), 0x1c, 0); d2d::rules::quest::set(quests(), 0x1c, 13); }
+-            d2d::log::info("Tyrael's portal: Harrogath (Act 5) isn't built yet");
++            for (const auto& act_levels : game_data->waypoint_levels)
++                if (const auto found = std::ranges::find(act_levels, d2d::rules::level_ids::kHarrogath, &GameData::WaypointLevel::level); found != act_levels.end())
++                    set_waypoint(found->waypoint);
++            arrive(harrogath, harrogath->start.first, harrogath->start.second, "Tyrael's portal");
+             return true;
+         }
+         return false;
 diff --git a/components/install/install.cpp b/components/install/install.cpp
 index 7d7b68e..45b5d4c 100644
 --- a/components/install/install.cpp
