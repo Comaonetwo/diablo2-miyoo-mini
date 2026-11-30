@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <queue>
 #include <stdexcept>
 #include <string>
 
@@ -142,6 +143,82 @@ int main(int argc, char** argv) try {
         CHECK(w.act() == 4);
         CHECK(!foothills->unit_blocked(w.player.x, w.player.y));
         std::printf("PASS seed=%u walked Harrogath -> Bloody Foothills at (%.1f, %.1f)\n", seed, w.player.x, w.player.y);
+
+        // Verify Bloody Foothills strip ordering, lower-wall presence, and full end-to-end
+        // walkability from the Harrogath gate to the western barricade strip.
+        {
+            std::array<int, 15> strip_defs{};
+            strip_defs.fill(-1);
+            for (const auto& rm : foothills->rooms) {
+                const int s = rm.x / 16;
+                if (s >= 0 && s < 15) strip_defs[std::size_t(s)] = rm.def;
+            }
+            for (int i = 0; i < 15; ++i) CHECK(strip_defs[std::size_t(i)] == 879 - i);
+
+            int lower_walls = 0;
+            for (const auto& p : foothills->picks.values)
+                if (p.layer == 0 && p.orient >= 16 && p.orient <= 19 && !p.hidden) ++lower_walls;
+            CHECK(lower_walls > 0);
+
+            const int bw = foothills->ds1.width(), bh = foothills->ds1.height();
+            std::vector<std::uint8_t> vis(std::size_t(bw * bh), 0);
+            std::queue<std::pair<int, int>> q;
+            const int sx = std::clamp(int(w.player.x), 0, bw - 1), sy = std::clamp(int(w.player.y), 0, bh - 1);
+            vis[std::size_t(sy * bw + sx)] = 1;
+            q.push({sx, sy});
+            int min_x = sx;
+            while (!q.empty()) {
+                auto [cx, cy] = q.front();
+                q.pop();
+                if (cx < min_x) min_x = cx;
+                for (auto [dx, dy] : {std::pair{-1,0}, {1,0}, {0,-1}, {0,1}}) {
+                    const int nx = cx + dx, ny = cy + dy;
+                    if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+                    auto& seen = vis[std::size_t(ny * bw + nx)];
+                    if (seen) continue;
+                    bool pass = false;
+                    for (int sub = 0; sub < 5 && !pass; ++sub)
+                        if (!foothills->unit_blocked(float(nx) + 0.1f + 0.2f * float(sub), float(ny) + 0.5f)) pass = true;
+                    if (!pass) continue;
+                    seen = 1;
+                    q.push({nx, ny});
+                }
+            }
+            CHECK(min_x < 16);
+            std::printf("PASS seed=%u Bloody Foothills 15 strips sequential, lower_walls=%d, BFS min_x=%d\n",
+                        seed, lower_walls, min_x);
+        }
+
+        // Verify stationary Act V constructs (Catapult / CatapultSpotter) never enter WL
+        // and Catapult fires A1 cleanly when a foe is in range.
+        {
+            const auto cat_it = d->monsters.by_id.find("catapult2");
+            const auto spot_it = d->monsters.by_id.find("catapultspotter2");
+            CHECK(cat_it != d->monsters.by_id.end() && spot_it != d->monsters.by_id.end());
+            d2d::rules::Rng ai_rng(seed + 99u);
+            Monster cat = make_monster(*d, cat_it->second, 120.f, 22.f, ai_rng, 0);
+            Monster spot = make_monster(*d, spot_it->second, 122.f, 22.f, ai_rng, 0);
+            cat.next_act = 0;
+            spot.next_act = 0;
+            Foe dummy_foe;
+            dummy_foe.x = 124.f;
+            dummy_foe.y = 22.f;
+            dummy_foe.alive = true;
+            std::vector<Foe> foes{dummy_foe};
+            std::vector<Monster> pack;
+            std::vector<Missile> missiles;
+            Crowd crowd;
+            bool cat_attacked = false;
+            for (std::uint32_t t = 40; t <= 4000; t += 40) {
+                monster_update(*d, *foothills, cat, foes, ai_rng, t, 0.04f, crowd, missiles, pack);
+                monster_update(*d, *foothills, spot, foes, ai_rng, t, 0.04f, crowd, missiles, pack);
+                CHECK(cat.mode != "WL" && !cat.unit.walking);
+                CHECK(spot.mode == "NU" && !spot.unit.walking);
+                if (cat.mode == "A1") cat_attacked = true;
+            }
+            CHECK(cat_attacked);
+            std::printf("PASS seed=%u Catapult / CatapultSpotter stationary AI & A1 fire\n", seed);
+        }
 
         // Return to Harrogath across the same seam.
         const float back_x = c.x - float(foothills->world_x - harrogath->world_x);
