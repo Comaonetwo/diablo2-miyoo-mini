@@ -22,6 +22,8 @@ int main()try{
    a.stamp_shadowed(x,y,r,power);b.stamp_shadowed_legacy(x,y,r,power);
    if(a.values!=b.values)throw std::runtime_error("shadowed light grid differs from legacy");
   }
+  // The widest accepted radii stay inside the shade grid (no legacy reference).
+  for(int r=248;r<=255;++r)a.stamp_shadowed(cx*8+random(64)-32,cy*8+random(64)-32,r,255);
  }
  d2d::rules::LightGrid reused;
  reused.reset(12,18,5,7);
