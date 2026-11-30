@@ -6579,7 +6579,7 @@ index 0000000..dec1d52
 +};
 +}
 diff --git a/apps/d2d/world_view.cpp b/apps/d2d/world_view.cpp
-index 08ed03d..1ea3415 100644
+index 08ed03d..8e2e801 100644
 --- a/apps/d2d/world_view.cpp
 +++ b/apps/d2d/world_view.cpp
 @@ -1,6 +1,9 @@
@@ -6592,16 +6592,15 @@ index 08ed03d..1ea3415 100644
  
  #include "common.hpp"
  #include "scene.hpp"
-@@ -18,6 +21,8 @@
+@@ -18,6 +21,7 @@
  #include <cstddef>
  #include <cstdint>
  #include <cstdlib>
 +#include <functional>
-+#include <optional>
  #include <span>
  #include <unordered_map>
  #include <utility>
-@@ -25,97 +30,6 @@
+@@ -25,97 +29,6 @@
  
  namespace d2d::client {
  
@@ -6699,7 +6698,7 @@ index 08ed03d..1ea3415 100644
  const d2d::dc6::Frame* flippy_frame(const d2d::dc6::Sprite& sprite, std::uint32_t elapsed) {
      if (sprite.directions() == 0 || sprite.frames_per_direction() == 0) return nullptr;
      return &sprite.frame(0, std::min<std::uint32_t>(elapsed / 40, sprite.frames_per_direction() - 1));
-@@ -124,16 +38,18 @@ const d2d::dc6::Frame* flippy_frame(const d2d::dc6::Sprite& sprite, std::uint32_
+@@ -124,16 +37,18 @@ const d2d::dc6::Frame* flippy_frame(const d2d::dc6::Sprite& sprite, std::uint32_
  std::array<int, 4> composite_bounds(const Scene::PlayerAnim& anim, int dir_want,
                                      std::uint32_t elapsed_ms, int anchor_x, int anchor_y) {
      std::array<int, 4> bounds{ INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN };
@@ -6722,7 +6721,7 @@ index 08ed03d..1ea3415 100644
          bounds = { std::min(bounds[0], anchor_x + frame_ref.box_left), std::min(bounds[1], anchor_y + frame_ref.box_top),
                std::max(bounds[2], anchor_x + frame_ref.box_right), std::max(bounds[3], anchor_y + frame_ref.box_bottom) };
      }
-@@ -152,6 +68,9 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -152,6 +67,9 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                    std::vector<std::pair<const Unit*, std::array<int, 4>>>* items) {   // each ground item drawn, its box
      const auto& map = level.ds1;
      if (map.width() == 0 || map.height() == 0) return;
@@ -6732,7 +6731,7 @@ index 08ed03d..1ea3415 100644
      const auto& pal = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
      const int screen_w = fb_width(framebuffer);
      const int cx0 = screen_w / 2;
-@@ -173,6 +92,11 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -173,6 +91,11 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                            kViewY + int(std::lround((dx + dy) * (kIsoH / 2))) };
      };
  
@@ -6744,7 +6743,7 @@ index 08ed03d..1ea3415 100644
      // Iso footprint for the 800x600 window: each screen cell is 160x80.
      // A ±12 grid-cell window around the camera covers > 2× screen area,
      // leaving room for tall walls (up to 128+px) to reach in from cells
-@@ -203,11 +127,12 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -203,11 +126,12 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
      static std::unordered_map<std::uint64_t, Fade> fades;
      const int pcx = int(std::floor(cam_x)), pcy = int(std::floor(cam_y));
      const auto [hole_x, hole_y] = iso_point(cam_x, cam_y);
@@ -6758,7 +6757,7 @@ index 08ed03d..1ea3415 100644
          const int want = see ? 0x80 : 0xff;
          const auto key = std::uint64_t(reinterpret_cast<std::uintptr_t>(level_key)) * 1000003u ^ (std::uint64_t(off) << 12 | std::uint64_t(type) << 6 | std::uint64_t(wall_index));
          auto found = fades.find(key);
-@@ -294,20 +219,39 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -294,20 +218,39 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
          for (const auto& rain_splash : rain->splashes)
              if (const auto frames = scene.rain_splash[std::size_t(rain_splash.kind)].frames(); rain_splash.frame < int(frames.size()))
                  blit_additive(framebuffer, frames[std::size_t(rain_splash.frame)], upal_splash, nullptr, rain_splash.x, rain_splash.y);
@@ -6800,7 +6799,7 @@ index 08ed03d..1ea3415 100644
      set_phase(MainPhase::IngameWalls);
      // Walls / trees / roofs — same row-major sweep, per-cell one-pass
      // draw. All non-floor orientation types share the same iso
-@@ -325,32 +269,20 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -325,32 +268,20 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
      // game.exe buckets tiles by cell too (FUN_004dd7c0: FUN_00643340 gives
      // the tile's cell of the screen grid, each cell a slot of lists).
      // ponytail: how it interleaves units with a cell's walls isn't traced.
@@ -6838,7 +6837,7 @@ index 08ed03d..1ea3415 100644
              // Its overlays: PreDraw ones behind it, the rest in front
              // (FUN_00470390: AnimRate x 16 / 256 frames a tick).
              auto draw_overs = [&](bool pre) {
-@@ -359,25 +291,46 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -359,25 +290,45 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                      const auto* spr = scene.overlay_sprite(*overlay.overlay);
                      if (!spr || elapsed_ms < overlay.start) continue;
                      const auto frames = std::uint32_t(std::min(overlay.overlay->frames, int(spr->frames_per_direction())));
@@ -6867,9 +6866,8 @@ index 08ed03d..1ea3415 100644
 +            // A state's colour shift wins over the unit's own colour
 +            // (a monster's palshift / RandTransforms, an item's colormap).
 +            const auto* umap = unit.shift ? unit.shift : unit.cmap;
-+            std::optional<d2d::palette::Palette> spal;
-+            if (umap) spal.emplace(Scene::mapped(lpal, umap));
-+            const auto& upal = spal ? *spal : lpal;
++            const auto spal = umap ? Scene::mapped(lpal, umap) : d2d::palette::Palette{};
++            const auto& upal = umap ? spal : lpal;
              std::array<int, 4> bounds{};
              if (unit.missile) {
 -                const auto cel = scene.missile_cels.find(unit.missile->name);
@@ -6893,7 +6891,7 @@ index 08ed03d..1ea3415 100644
                  continue;
              }
              if (unit.sprite) {
-@@ -389,10 +342,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -389,10 +340,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                  if (items) items->push_back({ &unit, bounds });
              } else {
                  auto elapsed = std::uint32_t(float(elapsed_ms - unit.mode_ms) * unit.rate);
@@ -6906,7 +6904,7 @@ index 08ed03d..1ea3415 100644
                  if (hovered && unit.name && !unit.name->empty()) bounds = composite_bounds(*unit.anim, unit.dir, elapsed, anchor_x, anchor_y);
              }
              draw_overs(false);
-@@ -401,8 +354,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -401,8 +352,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
              // frames at AnimRate 9.
              // ponytail: AnimRate read as frames a second; LoopWaitTime
              // (7000) not applied.
@@ -6919,7 +6917,7 @@ index 08ed03d..1ea3415 100644
              // Last drawn unit under the cursor = the frontmost one.
              if (hovered && unit.name && !unit.name->empty()) {
                  if (mouse_x >= bounds[0] && mouse_x < bounds[2] && mouse_y >= bounds[1] && mouse_y < bounds[3])
-@@ -451,60 +406,35 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -451,60 +404,35 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
          }
      }
      draw_units_through(1 << 20);
@@ -6997,7 +6995,7 @@ index 08ed03d..1ea3415 100644
  }
  
  void draw_composite(std::vector<std::uint8_t>& framebuffer, const Scene::PlayerAnim& anim,
-@@ -512,7 +442,7 @@ void draw_composite(std::vector<std::uint8_t>& framebuffer, const Scene::PlayerA
+@@ -512,7 +440,7 @@ void draw_composite(std::vector<std::uint8_t>& framebuffer, const Scene::PlayerA
                      std::uint32_t elapsed_ms, int anchor_x, int anchor_y) {
      composite_frames(anim, dir_want, elapsed_ms, [&](const d2d::dcc::Frame& frame, const d2d::cof::Layer* layer) {
          blit_dcc_frame(framebuffer, frame, pal, anchor_x, anchor_y, layer_trans(layer));
