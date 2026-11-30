@@ -6689,7 +6689,7 @@ index 0000000..dec1d52
 +};
 +}
 diff --git a/apps/d2d/world_view.cpp b/apps/d2d/world_view.cpp
-index 08ed03d..5615271 100644
+index 08ed03d..8e2e801 100644
 --- a/apps/d2d/world_view.cpp
 +++ b/apps/d2d/world_view.cpp
 @@ -1,6 +1,9 @@
@@ -6853,17 +6853,7 @@ index 08ed03d..5615271 100644
      // Iso footprint for the 800x600 window: each screen cell is 160x80.
      // A ±12 grid-cell window around the camera covers > 2× screen area,
      // leaving room for tall walls (up to 128+px) to reach in from cells
-@@ -185,7 +108,8 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
-     // `layer`: 0 wall, 1 floor, 2 shadow (the pass, not the DT1's own type field).
-     auto blit_cell = [&](int cell_x, int cell_y, const d2d::dt1::Tile& tile, int layer, int alpha = 255) {
-         const auto [iso_x, iso_y] = iso(cell_x, cell_y);
--        const int tile_height = std::abs(tile.height);
-+        thread_local std::vector<std::uint8_t> row_scratch;
-+    const int tile_height = std::abs(tile.height);
-         const int screen_x = iso_x - kIsoW / 2;         // block x counts from the cell's left corner, whatever the tile's width
-         const int screen_y = iso_y - (tile_height - kIsoH);
-         if (layer == 2) blit_dt1_shadow(framebuffer, tile, pal, screen_x, screen_y);
-@@ -203,7 +127,7 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -203,11 +126,12 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
      static std::unordered_map<std::uint64_t, Fade> fades;
      const int pcx = int(std::floor(cam_x)), pcy = int(std::floor(cam_y));
      const auto [hole_x, hole_y] = iso_point(cam_x, cam_y);
@@ -6872,7 +6862,12 @@ index 08ed03d..5615271 100644
      auto wall_alpha = [&](const void* level_key, int off, int type, int wall_index, int cell_x, int cell_y) {
          static constexpr std::uint16_t kFadeOnX = 1 << 1 | 1 << 4 | 1 << 5 | 1 << 7 | 1 << 8 | 1 << 10 | 1 << 12;
          static constexpr std::uint16_t kFadeOnY = 1 << 2 | 1 << 3 | 1 << 6 | 1 << 7 | 1 << 9 | 1 << 11 | 1 << 12;
-@@ -294,20 +218,38 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+         const bool see = type < 16 && ((cell_x > pcx && cell_x < pcx + 4 && (kFadeOnX >> type & 1)) || (cell_y > pcy && cell_y < pcy + 4 && (kFadeOnY >> type & 1)));
++        if (!see && fades.empty()) return 255;
+         const int want = see ? 0x80 : 0xff;
+         const auto key = std::uint64_t(reinterpret_cast<std::uintptr_t>(level_key)) * 1000003u ^ (std::uint64_t(off) << 12 | std::uint64_t(type) << 6 | std::uint64_t(wall_index));
+         auto found = fades.find(key);
+@@ -294,20 +218,39 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
          for (const auto& rain_splash : rain->splashes)
              if (const auto frames = scene.rain_splash[std::size_t(rain_splash.kind)].frames(); rain_splash.frame < int(frames.size()))
                  blit_additive(framebuffer, frames[std::size_t(rain_splash.frame)], upal_splash, nullptr, rain_splash.x, rain_splash.y);
@@ -6882,8 +6877,9 @@ index 08ed03d..5615271 100644
 +    // Both passes reuse this pointer buffer. Shadow darkness is a per-unit
 +    // divide by four, so grouping complete units cannot change their union
 +    // or overlap. Body/wall depth ordering below remains unchanged.
-+    std::vector<const Unit*> order;
-+    order.reserve(units.size());
++    static std::vector<const Unit*> order;
++    order.clear();
++    if (order.capacity() < units.size()) order.reserve(units.size());
 +    for(const auto& unit:units)if(unit.anim&&unit.shadow)order.push_back(&unit);
 +#ifndef D2D_MIYOO
 +    if(!g_bench_legacy_shadow_order)
@@ -6913,7 +6909,7 @@ index 08ed03d..5615271 100644
      set_phase(MainPhase::IngameWalls);
      // Walls / trees / roofs — same row-major sweep, per-cell one-pass
      // draw. All non-floor orientation types share the same iso
-@@ -325,15 +267,17 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -325,32 +268,20 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
      // game.exe buckets tiles by cell too (FUN_004dd7c0: FUN_00643340 gives
      // the tile's cell of the screen grid, each cell a slot of lists).
      // ponytail: how it interleaves units with a cell's walls isn't traced.
@@ -6934,7 +6930,24 @@ index 08ed03d..5615271 100644
          for (; next_unit < order.size() && diag_of(order[next_unit]) <= diag; ++next_unit) {
              const Unit& unit = *order[next_unit];
              const auto [anchor_x, anchor_y] = iso_point(unit.x, unit.y);
-@@ -359,25 +303,31 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+-            // Bright-alpha (draw mode 7): the unit under the cursor
+-            // (FUN_00467a10 -> FUN_00471ec0) and a Ghostly champion
+-            // (umod 36, FUN_005a1080). Its light doubles, clamped
+-            // 0x40..0xff.
+-            // ponytail: objects also switch to mode 7 under the cursor,
+-            // untraced.
+-            const bool bright = unit.highlight || unit.ghostly;
+-            const auto& lpal = !light ? upal0
+-                             : (*light->pal)[std::size_t((bright ? std::clamp(light->unit_at(unit.x, unit.y) * 2, 0x40, 0xff) : light->unit_at(unit.x, unit.y)) >> 3)];
+-            // A state's colour shift wins over the unit's own colour
+-            // (a monster's palshift / RandTransforms, an item's colormap).
+-            const auto* umap = unit.shift ? unit.shift : unit.cmap;
+-            const auto spal = umap ? Scene::mapped(lpal, umap) : d2d::palette::Palette{};
+-            const auto& upal = umap ? spal : lpal;
+             // Its overlays: PreDraw ones behind it, the rest in front
+             // (FUN_00470390: AnimRate x 16 / 256 frames a tick).
+             auto draw_overs = [&](bool pre) {
+@@ -359,25 +290,45 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                      const auto* spr = scene.overlay_sprite(*overlay.overlay);
                      if (!spr || elapsed_ms < overlay.start) continue;
                      const auto frames = std::uint32_t(std::min(overlay.overlay->frames, int(spr->frames_per_direction())));
@@ -6951,6 +6964,20 @@ index 08ed03d..5615271 100644
              };
              draw_overs(true);
              if (anchor_x < -200 || anchor_x > screen_w + 200 || anchor_y < -100 || anchor_y > int(kScreenHeight) + 300) continue;
++            // Bright-alpha (draw mode 7): the unit under the cursor
++            // (FUN_00467a10 -> FUN_00471ec0) and a Ghostly champion
++            // (umod 36, FUN_005a1080). Its light doubles, clamped
++            // 0x40..0xff.
++            // ponytail: objects also switch to mode 7 under the cursor,
++            // untraced.
++            const bool bright = unit.highlight || unit.ghostly;
++            const auto& lpal = !light ? upal0
++                             : (*light->pal)[std::size_t((bright ? std::clamp(light->unit_at(unit.x, unit.y) * 2, 0x40, 0xff) : light->unit_at(unit.x, unit.y)) >> 3)];
++            // A state's colour shift wins over the unit's own colour
++            // (a monster's palshift / RandTransforms, an item's colormap).
++            const auto* umap = unit.shift ? unit.shift : unit.cmap;
++            const auto spal = umap ? Scene::mapped(lpal, umap) : d2d::palette::Palette{};
++            const auto& upal = umap ? spal : lpal;
              std::array<int, 4> bounds{};
              if (unit.missile) {
 -                const auto cel = scene.missile_cels.find(unit.missile->name);
@@ -6974,7 +7001,7 @@ index 08ed03d..5615271 100644
                  continue;
              }
              if (unit.sprite) {
-@@ -389,10 +339,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -389,10 +340,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                  if (items) items->push_back({ &unit, bounds });
              } else {
                  auto elapsed = std::uint32_t(float(elapsed_ms - unit.mode_ms) * unit.rate);
@@ -6987,7 +7014,7 @@ index 08ed03d..5615271 100644
                  if (hovered && unit.name && !unit.name->empty()) bounds = composite_bounds(*unit.anim, unit.dir, elapsed, anchor_x, anchor_y);
              }
              draw_overs(false);
-@@ -401,8 +351,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -401,8 +352,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
              // frames at AnimRate 9.
              // ponytail: AnimRate read as frames a second; LoopWaitTime
              // (7000) not applied.
@@ -7000,7 +7027,7 @@ index 08ed03d..5615271 100644
              // Last drawn unit under the cursor = the frontmost one.
              if (hovered && unit.name && !unit.name->empty()) {
                  if (mouse_x >= bounds[0] && mouse_x < bounds[2] && mouse_y >= bounds[1] && mouse_y < bounds[3])
-@@ -451,60 +403,35 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -451,60 +404,35 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
          }
      }
      draw_units_through(1 << 20);
@@ -7078,7 +7105,7 @@ index 08ed03d..5615271 100644
  }
  
  void draw_composite(std::vector<std::uint8_t>& framebuffer, const Scene::PlayerAnim& anim,
-@@ -512,7 +439,7 @@ void draw_composite(std::vector<std::uint8_t>& framebuffer, const Scene::PlayerA
+@@ -512,7 +440,7 @@ void draw_composite(std::vector<std::uint8_t>& framebuffer, const Scene::PlayerA
                      std::uint32_t elapsed_ms, int anchor_x, int anchor_y) {
      composite_frames(anim, dir_want, elapsed_ms, [&](const d2d::dcc::Frame& frame, const d2d::cof::Layer* layer) {
          blit_dcc_frame(framebuffer, frame, pal, anchor_x, anchor_y, layer_trans(layer));
