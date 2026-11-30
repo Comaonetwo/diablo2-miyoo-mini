@@ -13971,7 +13971,7 @@ index 2287d6f..de9d9f9 100644
      // ticks, its aurastats (toblock dm56) on the player.
      // ponytail: the aura events (+0x84) and the passive part
 diff --git a/components/game/gamedata.cpp b/components/game/gamedata.cpp
-index 38ac389..6e2ca73 100644
+index 38ac389..c455e53 100644
 --- a/components/game/gamedata.cpp
 +++ b/components/game/gamedata.cpp
 @@ -82,11 +82,17 @@ CofAnim player_cof(const d2d::mpq::Stack& mpqs, const std::vector<d2d::compcode:
@@ -14016,7 +14016,17 @@ index 38ac389..6e2ca73 100644
  }
  const GameData::AnimTiming& GameData::composite_timing(int d2s_class, int mode, const std::array<std::uint8_t, 32>& gfx) const {
      std::array<std::uint8_t, 18> key{ std::uint8_t(d2s_class), std::uint8_t(mode) };
-@@ -583,6 +599,9 @@ void add_object(const GameData& game_data, const d2d::txt::Table& objects, const
+@@ -551,7 +567,8 @@ void add_object(const GameData& game_data, const d2d::txt::Table& objects, const
+     npc.preoperated = objects.get(row, "PreOperate") == "1" && rgn(14) == 0;
+     npc.base_w = "hth";
+     for (std::size_t mode = 0; mode < 8; ++mode) npc.lit[mode] = std::uint8_t(std::atoi(std::string(objects.get(row, "Lit" + std::to_string(mode))).c_str()));
+-    const bool lit_mode = npc.preoperated || (objects.get(row, "Mode2") == "1" && !objects.get(row, "Lit2").empty()
++    // Tyrael creates the portal already active (its object row has no mode 0).
++    const bool lit_mode = oid == d2d::rules::object_ids::kLastPortal || npc.preoperated || (objects.get(row, "Mode2") == "1" && !objects.get(row, "Lit2").empty()
+                  && objects.get(row, "Lit2") != "0" && npc.operate_fn != d2d::rules::operate_fn::kShrine && npc.operate_fn != d2d::rules::operate_fn::kChest   // shrines / chests: NU until used
+                  && npc.operate_fn != d2d::rules::operate_fn::kCairnStone && npc.operate_fn != d2d::rules::operate_fn::kGibbet   // Cairn stones / the Gibbet: mode 0 until touched (InitFn 6 / 7)
+                  && npc.operate_fn != d2d::rules::operate_fn::kSunAltar   // the Tainted Sun's altar: its quest's mode, 0 till used (InitFn 20)
+@@ -583,6 +600,9 @@ void add_object(const GameData& game_data, const d2d::txt::Table& objects, const
          if (objects.get(row, "HasCollision" + std::to_string(mode)) == "1") npc.collision |= std::uint8_t(1u << mode);
          if (objects.get(row, "Selectable" + std::to_string(mode)) == "1") npc.selectable |= std::uint8_t(1u << mode);
          if (objects.get(row, "CycleAnim" + std::to_string(mode)) != "1") npc.cycle &= std::uint8_t(~(1u << mode));
@@ -14026,7 +14036,7 @@ index 38ac389..6e2ca73 100644
      }
      npc.size_x = std::atoi(std::string(objects.get(row, "SizeX")).c_str());
      npc.size_y = std::atoi(std::string(objects.get(row, "SizeY")).c_str());
-@@ -645,6 +664,15 @@ void finish_level(Level& level) {
+@@ -645,6 +665,15 @@ void finish_level(Level& level) {
          if (found != level.tile_lookup.end()) stamp_tile(cell_x, cell_y, *found->second);
      };
      if (!level.picks.empty()) {
@@ -14042,7 +14052,7 @@ index 38ac389..6e2ca73 100644
          for (int cell_y = 0; cell_y < map.height(); ++cell_y)
              for (int cell_x = 0; cell_x < map.width(); ++cell_x)
                  for (const auto& pick : level.picks[std::size_t(cell_y) * std::size_t(map.width()) + std::size_t(cell_x)]) {
-@@ -658,7 +686,7 @@ void finish_level(Level& level) {
+@@ -658,7 +687,7 @@ void finish_level(Level& level) {
                  if (patch.old_tile) walk_cell &= std::uint8_t(~patch.old_tile->subtile_flags[std::size_t(k)]);
                  if (patch.tile) walk_cell |= patch.tile->subtile_flags[std::size_t(k)];
              }
@@ -14051,7 +14061,7 @@ index 38ac389..6e2ca73 100644
          return;
      }
      for (int cell_y = 0; cell_y < map.height(); ++cell_y)
-@@ -675,12 +703,42 @@ void finish_level(Level& level) {
+@@ -675,12 +704,42 @@ void finish_level(Level& level) {
                  if (cell.wall_type == 3) stamp(cell_x, cell_y, cell.style, cell.sequence, 4);   // a corner's second tile (FUN_0066e9b0)
              }
          }
@@ -14097,7 +14107,7 @@ index 38ac389..6e2ca73 100644
      std::vector<std::pair<const d2d::drlg::Dt1File*, std::string>> files;
      for (std::size_t row = 0; row < assets.lvl_types.size(); ++row)
          if (d2d::drlg::to_int(assets.lvl_types.get(row, "Id"), -1) == type)
-@@ -690,9 +748,9 @@ LevelDt1s load_level_dt1s(Level& level, d2d::mpq::Stack& mpqs, d2d::drlg::Outdoo
+@@ -690,9 +749,9 @@ LevelDt1s load_level_dt1s(Level& level, d2d::mpq::Stack& mpqs, d2d::drlg::Outdoo
          if (dt1s.heads.always[k]) files.emplace_back(dt1s.heads.always[k], std::array{ "Act1/Outdoors/Blank.dt1", "Act1/Barracks/InvisWal.dt1", "Act1/Barracks/Warp.dt1" }[k]);
      level.dt1s.reserve(files.size());                      // archive points into it
      for (const auto& [file_key, file] : files) {
@@ -14110,7 +14120,7 @@ index 38ac389..6e2ca73 100644
      }
      return dt1s;
  }
-@@ -782,7 +840,6 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
+@@ -782,7 +841,6 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
      const auto own = made.size();
      auto built = d2d::drlg::level_room_tiles(made, level.plain, assets.data, dt1s.heads, level.id, d2d::drlg::warp_slots(assets, level.id), notes, order, std::move(outside), up_count);
      const int width = level.ds1.width(), height = level.ds1.height();
@@ -14118,7 +14128,7 @@ index 38ac389..6e2ca73 100644
      auto step_of = [&](int room) { return int(built[std::size_t(room)].step); };
      auto tile_of = [&](const d2d::drlg::Dt1File* file, int index) -> const d2d::dt1::Tile* {
          const auto found = file ? dt1s.archive.find(file) : dt1s.archive.end();
-@@ -810,27 +867,46 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
+@@ -810,27 +868,46 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
          if (holding >= 0 && step_of(holding) < step && (at->old_file != at->file || at->old_index != at->index))
              level.patches.push_back({ tile.x, tile.y, tile_of(at->old_file, at->old_index), tile_of(at->file, at->index) });
      }
@@ -14173,7 +14183,7 @@ index 38ac389..6e2ca73 100644
          }
      return built;
  }
-@@ -875,6 +951,12 @@ void relevel(Level& level, const std::vector<std::size_t>& came_up, const GameDa
+@@ -875,6 +952,12 @@ void relevel(Level& level, const std::vector<std::size_t>& came_up, const GameDa
      if (outside.empty() && up_count == level.laid_up && (order == level.laid || (level.laid.empty() && std::ranges::is_sorted(order) && order.size() == count))) return;
      const auto start_ms = d2d::log::ms();
      std::vector<std::string> notes;
@@ -14186,7 +14196,7 @@ index 38ac389..6e2ca73 100644
      const auto built = lay_tiles(level, level.rooms, order, notes, std::move(outside), up_count);
      for (const auto& room : built)
          if (room.seed) {
-@@ -909,7 +991,7 @@ std::size_t set_level_tiles(Level& level, const d2d::drlg::OutdoorAssets& assets
+@@ -909,7 +992,7 @@ std::size_t set_level_tiles(Level& level, const d2d::drlg::OutdoorAssets& assets
      level.plain = plain;
      const auto built = lay_tiles(level, made, {}, notes);
      std::size_t placed = 0;
@@ -14195,7 +14205,7 @@ index 38ac389..6e2ca73 100644
      level.room1_seeds.assign(made.size(), 0);
      level.nopop_rooms.assign(made.size(), false);
      level.room_areas.assign(made.size(), {});
-@@ -998,7 +1080,7 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
+@@ -998,7 +1081,7 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
      const auto outdoor_level = d2d::rules::level_ids::act_of(level.id) == 2 ? d2d::drlg::act3_outdoor_level(assets.levels, game_data.act3_layout, level.id)
                                                                              : d2d::drlg::outdoor_level(assets.levels, game_data.layout_of(level.id), level.id);
      if (outdoor_level.rect.width == 0) { d2d::log::warn("{}: the layout didn't place it", level.name); return false; }
@@ -14204,7 +14214,7 @@ index 38ac389..6e2ca73 100644
      assets.data.dt1s = &dt1s.heads;                          // stamps pick their shadows as they go (game.exe's rolls)
      auto outdoor = d2d::drlg::generate_outdoor(assets.data, outdoor_level, d2d::drlg::level_seed(game_data.map_seed, level.id));
      assets.data.dt1s = nullptr;
-@@ -1061,7 +1143,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
+@@ -1061,7 +1144,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
      level.ds1 = d2d::ds1::Map(width, height, 4, 2);
      level.world_x = rect[0];
      level.world_y = rect[1];
@@ -14213,7 +14223,7 @@ index 38ac389..6e2ca73 100644
      const auto placed = set_level_tiles(level, assets, dt1s, made, {}, notes);
      level.rooms = std::move(made);
      for (const auto& note : notes) d2d::log::info("  not implemented: {}", note);
-@@ -1076,7 +1158,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
+@@ -1076,7 +1159,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
  std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBuilder& builder, int id) {
      const auto start_ms = d2d::log::ms();
      std::lock_guard lock(builder.mutex);
@@ -14222,7 +14232,7 @@ index 38ac389..6e2ca73 100644
      auto& assets = *builder.act1;
      const auto row = d2d::drlg::level_row(assets.levels, id);
      if (!row) return nullptr;
-@@ -1191,13 +1273,20 @@ std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int
+@@ -1191,13 +1274,20 @@ std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int
  void GameData::want_level(int id) const {
      if (!builder || !builder->act1 || id == town.id || levels.contains(id) || builder->jobs.contains(id)
          || !std::ranges::contains(kBuiltLevels, id)) return;
@@ -14244,7 +14254,7 @@ index 38ac389..6e2ca73 100644
              install_level(*this, job->first, finish_job(job->second, job->first));
              job = builder->jobs.erase(job);
          } else ++job;
-@@ -1207,6 +1296,7 @@ const Level* GameData::level(int id) const {
+@@ -1207,6 +1297,7 @@ const Level* GameData::level(int id) const {
      if (id == town.id) return &town;
      if (const auto found = levels.find(id); found != levels.end()) return found->second.get();
      want_level(id);
@@ -14252,7 +14262,7 @@ index 38ac389..6e2ca73 100644
      const auto job = builder ? builder->jobs.find(id) : decltype(builder->jobs.end()){};
      if (!builder || job == builder->jobs.end()) return nullptr;
      auto level = finish_job(job->second, id);                    // built now, or waited for
-@@ -1219,6 +1309,15 @@ const Level* GameData::level(int id) const {
+@@ -1219,6 +1310,15 @@ const Level* GameData::level(int id) const {
  // it, and where its warps lead.
  void want_nearby(const GameData& game_data, const Level& level) {
      const auto& layout = game_data.layout_of(level.id);
