@@ -8518,7 +8518,7 @@ index 5515504..4206c72 100644
  
  }  // namespace d2d::dt1
 diff --git a/components/font/font.hpp b/components/font/font.hpp
-index 7036af4..987ba07 100644
+index 7036af4..6bc997d 100644
 --- a/components/font/font.hpp
 +++ b/components/font/font.hpp
 @@ -24,9 +24,12 @@
@@ -8633,7 +8633,7 @@ index 7036af4..987ba07 100644
      // Blit `text` at (x, y) into `fb` (row-major RGBA, size fbW*fbH*4).
      // Uses `pal` to map DC6 palette indices; glyph background (index 0) is
      // transparent. y is the TOP of the glyph row. Returns the cursor's
-@@ -94,37 +154,84 @@ public:
+@@ -94,38 +154,297 @@ public:
                      int x, int y, std::string_view text,
                      std::uint8_t tint_red, std::uint8_t tint_green, std::uint8_t tint_blue,
                      int clip_y0 = 0, int clip_y1 = 1 << 30) const {
@@ -8673,67 +8673,286 @@ index 7036af4..987ba07 100644
                                    std::uint8_t tint_red, std::uint8_t tint_green, std::uint8_t tint_blue,
 -                                  int clip_y0, int clip_y1) {
 -        for (std::uint32_t glyph_y = 0; glyph_y < frame.height; ++glyph_y) {
-+                                  int clip_y0, int clip_y1, int percent,bool brighten=false,bool coverage=false) {
-+        const auto height = (frame.height * unsigned(percent) + 50) / 100;
-+        const auto width = (frame.width * unsigned(percent) + 50) / 100;
-+        for (std::uint32_t glyph_y = 0; glyph_y < height; ++glyph_y) {
-             const int pixel_y = dst_y + int(glyph_y);
-             if (pixel_y < 0 || std::uint32_t(pixel_y) >= fbH || pixel_y < clip_y0 || pixel_y >= clip_y1) continue;
+-            const int pixel_y = dst_y + int(glyph_y);
+-            if (pixel_y < 0 || std::uint32_t(pixel_y) >= fbH || pixel_y < clip_y0 || pixel_y >= clip_y1) continue;
 -            for (std::uint32_t glyph_x = 0; glyph_x < frame.width; ++glyph_x) {
-+            for (std::uint32_t glyph_x = 0; glyph_x < width; ++glyph_x) {
-                 const int pixel_x = dst_x + int(glyph_x);
-                 if (pixel_x < 0 || std::uint32_t(pixel_x) >= fbW) continue;
+-                const int pixel_x = dst_x + int(glyph_x);
+-                if (pixel_x < 0 || std::uint32_t(pixel_x) >= fbW) continue;
 -                const auto idx = frame.pixels[glyph_y * frame.width + glyph_x];
 -                if (idx == 0) continue;
 -                const auto colour = pal[idx];
-+                auto idx = frame.pixels[std::min(glyph_y * 100 / unsigned(percent), frame.height-1) * frame.width + std::min(glyph_x * 100 / unsigned(percent), frame.width-1)];
-+                // Coverage fonts use area sampling, then alpha composition. Unlike
-+                // nearest sampling this retains partial thin strokes at fitted sizes.
-+                if (coverage && percent != 100) {
-+                    unsigned sum=0;
-+                    const unsigned x0=glyph_x*100, x1=x0+100, y0=glyph_y*100, y1=y0+100;
-+                    for(unsigned sy=y0/unsigned(percent);sy<frame.height && sy*unsigned(percent)<y1;++sy)
-+                        for(unsigned sx=x0/unsigned(percent);sx<frame.width && sx*unsigned(percent)<x1;++sx){
-+                            const unsigned wx=std::min(x1,(sx+1)*unsigned(percent))-std::max(x0,sx*unsigned(percent));
-+                            const unsigned wy=std::min(y1,(sy+1)*unsigned(percent))-std::max(y0,sy*unsigned(percent));
-+                            sum+=unsigned(frame.pixels[sy*frame.width+sx])*wx*wy;
-+                        }
-+                    idx=std::uint8_t((sum+5000)/10000);
-+                }
-+                const bool filtered=!coverage&&percent!=100;
-+                auto colour = coverage?palette::Rgba{255,255,255,255}:pal[idx];
-+                unsigned opacity=coverage?idx:255;
-+                if(filtered){
-+                    // Filter palette colours and transparency separately. Index 0
-+                    // contributes no ink; outlines and palette shading are retained.
-+                    unsigned ink=0,red=0,green=0,blue=0;
-+                    const unsigned x0=glyph_x*100,x1=x0+100,y0=glyph_y*100,y1=y0+100;
-+                    for(unsigned sy=y0/unsigned(percent);sy<frame.height&&sy*unsigned(percent)<y1;++sy)
-+                        for(unsigned sx=x0/unsigned(percent);sx<frame.width&&sx*unsigned(percent)<x1;++sx){
-+                            const auto index=frame.pixels[sy*frame.width+sx];if(!index)continue;
-+                            const auto c=pal[index];
-+                            const unsigned wx=std::min(x1,(sx+1)*unsigned(percent))-std::max(x0,sx*unsigned(percent));
-+                            const unsigned wy=std::min(y1,(sy+1)*unsigned(percent))-std::max(y0,sy*unsigned(percent));
-+                            const unsigned weight=wx*wy;ink+=weight;red+=c.r*weight;green+=c.g*weight;blue+=c.b*weight;
-+                        }
-+                    if(!ink)continue;
-+                    colour={std::uint8_t((red+ink/2)/ink),std::uint8_t((green+ink/2)/ink),std::uint8_t((blue+ink/2)/ink),255};
-+                    opacity=(ink*255+5000)/10000;
-+                }else if(idx==0)continue;
-+                if(g_readable_text&&!coverage){const int light=std::max({int(colour.r),int(colour.g),int(colour.b)});const int boosted=std::min(255,light*3/2);colour.r=colour.g=colour.b=std::uint8_t(boosted);}
-                 auto* pixel = &framebuffer[(std::size_t(pixel_y) * fbW + std::uint32_t(pixel_x)) * 4];
+-                auto* pixel = &framebuffer[(std::size_t(pixel_y) * fbW + std::uint32_t(pixel_x)) * 4];
 -                pixel[0] = std::uint8_t(int(colour.r) * tint_red / 255);
 -                pixel[1] = std::uint8_t(int(colour.g) * tint_green / 255);
 -                pixel[2] = std::uint8_t(int(colour.b) * tint_blue / 255);
-+                const std::uint8_t rgb[]{std::uint8_t(int(colour.r)*tint_red/255),std::uint8_t(int(colour.g)*tint_green/255),std::uint8_t(int(colour.b)*tint_blue/255)};
-+                for(int c=0;c<3;++c){
-+                    const auto value=coverage||filtered?std::uint8_t((unsigned(rgb[c])*opacity+unsigned(pixel[c])*(255-opacity)+127)/255):rgb[c];
-+                    pixel[c]=brighten?std::max(pixel[c],value):value;
+-                pixel[3] = colour.a;
++                                  int clip_y0, int clip_y1, int percent,bool brighten=false,bool coverage=false) {
++        if (frame.width == 0 || frame.height == 0 || percent <= 0) return;
++        const unsigned p = unsigned(percent);
++        const auto height = (frame.height * p + 50) / 100;
++        const auto width = (frame.width * p + 50) / 100;
++        const int y_min = std::max(0, clip_y0);
++        const int y_max = std::min(int(fbH), clip_y1);
++        const int y_begin = std::max(0, y_min - dst_y);
++        const int y_end = std::min(int(height), y_max - dst_y);
++        const int x_begin = std::max(0, -dst_x);
++        const int x_end = std::min(int(width), int(fbW) - dst_x);
++        if (y_begin >= y_end || x_begin >= x_end) return;
++
++        const bool readable = g_readable_text && !coverage;
++        const bool untinted = (tint_red == 255 && tint_green == 255 && tint_blue == 255);
++        const std::uint8_t* src_pixels = frame.pixels.data();
++        const std::uint32_t fw = frame.width, fh = frame.height;
++        const auto* pal_entries = pal.entries().data();
++
++        auto write_pixel = [&](std::uint8_t* pixel, palette::Rgba colour, unsigned opacity, bool blend) {
++            if (readable) {
++                const int light = std::max({int(colour.r), int(colour.g), int(colour.b)});
++                const auto boosted = std::uint8_t(std::min(255, light * 3 / 2));
++                colour.r = colour.g = colour.b = boosted;
++            }
++            const std::uint8_t rgb[]{
++                untinted ? colour.r : std::uint8_t(int(colour.r) * tint_red / 255),
++                untinted ? colour.g : std::uint8_t(int(colour.g) * tint_green / 255),
++                untinted ? colour.b : std::uint8_t(int(colour.b) * tint_blue / 255)
++            };
++            if (blend && opacity < 255) {
++                const unsigned inv = 255 - opacity;
++                for (int c = 0; c < 3; ++c) {
++                    const auto value = std::uint8_t((unsigned(rgb[c]) * opacity + unsigned(pixel[c]) * inv + 127) / 255);
++                    pixel[c] = brighten ? std::max(pixel[c], value) : value;
 +                }
-                 pixel[3] = colour.a;
++            } else {
++                for (int c = 0; c < 3; ++c) pixel[c] = brighten ? std::max(pixel[c], rgb[c]) : rgb[c];
++            }
++            pixel[3] = colour.a;
++        };
++
++        if (p == 100) {
++            for (int gy = y_begin; gy < y_end; ++gy) {
++                const auto* src_row = src_pixels + std::size_t(gy) * fw;
++                auto* dst_row = framebuffer.data() + std::size_t(dst_y + gy) * fbW * 4;
++                if (coverage) {
++                    for (int gx = x_begin; gx < x_end; ++gx) {
++                        const unsigned opacity = src_row[gx];
++                        if (!opacity) continue;
++                        auto* pixel = dst_row + std::size_t(dst_x + gx) * 4;
++                        if (opacity == 255) {
++                            const std::uint8_t rgb[]{tint_red, tint_green, tint_blue};
++                            for (int c = 0; c < 3; ++c) pixel[c] = brighten ? std::max(pixel[c], rgb[c]) : rgb[c];
++                        } else {
++                            const unsigned inv = 255 - opacity;
++                            const std::uint8_t rgb[]{tint_red, tint_green, tint_blue};
++                            for (int c = 0; c < 3; ++c) {
++                                const auto value = std::uint8_t((unsigned(rgb[c]) * opacity + unsigned(pixel[c]) * inv + 127) / 255);
++                                pixel[c] = brighten ? std::max(pixel[c], value) : value;
++                            }
++                        }
++                        pixel[3] = 255;
++                    }
++                } else {
++                    for (int gx = x_begin; gx < x_end; ++gx) {
++                        const auto idx = src_row[gx];
++                        if (!idx) continue;
++                        write_pixel(dst_row + std::size_t(dst_x + gx) * 4, pal_entries[idx], 255, false);
++                    }
++                }
++            }
++            return;
++        }
++
++        // Separable 1D area sampling for scaled glyphs (bit-exact with 2D sum):
++        // accumulate vertical overlaps per source column once per row, then
++        // combine horizontally across the 1..N overlapping source columns.
++        constexpr std::uint32_t kMaxFastWidth = 128;
++        if (fw <= kMaxFastWidth) {
++            unsigned sy_start = unsigned(y_begin) * 100 / p;
++            if (coverage) {
++                std::array<unsigned, kMaxFastWidth> col_sum;
++                const std::uint8_t rgb[]{tint_red, tint_green, tint_blue};
++                for (int gy = y_begin; gy < y_end; ++gy) {
++                    const unsigned y0 = unsigned(gy) * 100, y1 = y0 + 100;
++                    while (sy_start < fh && (sy_start + 1) * p <= y0) ++sy_start;
++                    unsigned sy_end = sy_start;
++                    while (sy_end < fh && sy_end * p < y1) ++sy_end;
++                    if (sy_start >= sy_end) continue;
++                    const bool single_y = (sy_end == sy_start + 1) && (std::min(y1, (sy_start + 1) * p) - std::max(y0, sy_start * p) == 100);
++                    const auto* single_row = single_y ? (src_pixels + std::size_t(sy_start) * fw) : nullptr;
++                    if (!single_y) {
++                        std::fill_n(col_sum.data(), fw, 0u);
++                        for (unsigned sy = sy_start; sy < sy_end; ++sy) {
++                            const unsigned wy = std::min(y1, (sy + 1) * p) - std::max(y0, sy * p);
++                            const auto* srow = src_pixels + std::size_t(sy) * fw;
++                            for (unsigned sx = 0; sx < fw; ++sx) col_sum[sx] += unsigned(srow[sx]) * wy;
++                        }
++                    }
++                    auto* dst_row = framebuffer.data() + std::size_t(dst_y + gy) * fbW * 4;
++                    unsigned sx_start = unsigned(x_begin) * 100 / p;
++                    for (int gx = x_begin; gx < x_end; ++gx) {
++                        const unsigned x0 = unsigned(gx) * 100, x1 = x0 + 100;
++                        while (sx_start < fw && (sx_start + 1) * p <= x0) ++sx_start;
++                        if (sx_start >= fw) break;
++                        unsigned opacity;
++                        if (single_y && (sx_start + 1) * p >= x1) {
++                            opacity = single_row[sx_start];
++                        } else if (single_y) {
++                            unsigned sum = 0;
++                            for (unsigned sx = sx_start; sx < fw && sx * p < x1; ++sx) {
++                                const unsigned wx = std::min(x1, (sx + 1) * p) - std::max(x0, sx * p);
++                                sum += unsigned(single_row[sx]) * wx;
++                            }
++                            opacity = std::uint8_t((sum * 100 + 5000) / 10000);
++                        } else {
++                            unsigned sum = 0;
++                            for (unsigned sx = sx_start; sx < fw && sx * p < x1; ++sx) {
++                                const unsigned wx = std::min(x1, (sx + 1) * p) - std::max(x0, sx * p);
++                                sum += col_sum[sx] * wx;
++                            }
++                            opacity = std::uint8_t((sum + 5000) / 10000);
++                        }
++                        if (!opacity) continue;
++                        auto* pixel = dst_row + std::size_t(dst_x + gx) * 4;
++                        if (opacity == 255) {
++                            for (int c = 0; c < 3; ++c) pixel[c] = brighten ? std::max(pixel[c], rgb[c]) : rgb[c];
++                        } else {
++                            const unsigned inv = 255 - opacity;
++                            for (int c = 0; c < 3; ++c) {
++                                const auto value = std::uint8_t((unsigned(rgb[c]) * opacity + unsigned(pixel[c]) * inv + 127) / 255);
++                                pixel[c] = brighten ? std::max(pixel[c], value) : value;
++                            }
++                        }
++                        pixel[3] = 255;
++                    }
++                }
++            } else {
++                std::array<unsigned, kMaxFastWidth> col_ink, col_r, col_g, col_b;
++                for (int gy = y_begin; gy < y_end; ++gy) {
++                    const unsigned y0 = unsigned(gy) * 100, y1 = y0 + 100;
++                    while (sy_start < fh && (sy_start + 1) * p <= y0) ++sy_start;
++                    unsigned sy_end = sy_start;
++                    while (sy_end < fh && sy_end * p < y1) ++sy_end;
++                    if (sy_start >= sy_end) continue;
++                    const bool single_y = (sy_end == sy_start + 1) && (std::min(y1, (sy_start + 1) * p) - std::max(y0, sy_start * p) == 100);
++                    const auto* single_row = single_y ? (src_pixels + std::size_t(sy_start) * fw) : nullptr;
++                    if (!single_y) {
++                        std::fill_n(col_ink.data(), fw, 0u);
++                        std::fill_n(col_r.data(), fw, 0u);
++                        std::fill_n(col_g.data(), fw, 0u);
++                        std::fill_n(col_b.data(), fw, 0u);
++                        for (unsigned sy = sy_start; sy < sy_end; ++sy) {
++                            const unsigned wy = std::min(y1, (sy + 1) * p) - std::max(y0, sy * p);
++                            const auto* srow = src_pixels + std::size_t(sy) * fw;
++                            for (unsigned sx = 0; sx < fw; ++sx) {
++                                const auto index = srow[sx];
++                                if (!index) continue;
++                                const auto c = pal_entries[index];
++                                col_ink[sx] += wy;
++                                col_r[sx] += unsigned(c.r) * wy;
++                                col_g[sx] += unsigned(c.g) * wy;
++                                col_b[sx] += unsigned(c.b) * wy;
++                            }
++                        }
++                    }
++                    auto* dst_row = framebuffer.data() + std::size_t(dst_y + gy) * fbW * 4;
++                    unsigned sx_start = unsigned(x_begin) * 100 / p;
++                    for (int gx = x_begin; gx < x_end; ++gx) {
++                        const unsigned x0 = unsigned(gx) * 100, x1 = x0 + 100;
++                        while (sx_start < fw && (sx_start + 1) * p <= x0) ++sx_start;
++                        if (sx_start >= fw) break;
++                        if (single_y && (sx_start + 1) * p >= x1) {
++                            const auto index = single_row[sx_start];
++                            if (!index) continue;
++                            auto c = pal_entries[index];
++                            c.a = 255;
++                            write_pixel(dst_row + std::size_t(dst_x + gx) * 4, c, 255, false);
++                            continue;
++                        }
++                        unsigned ink = 0, red = 0, green = 0, blue = 0;
++                        if (single_y) {
++                            for (unsigned sx = sx_start; sx < fw && sx * p < x1; ++sx) {
++                                const auto index = single_row[sx];
++                                if (!index) continue;
++                                const auto c = pal_entries[index];
++                                const unsigned wx = std::min(x1, (sx + 1) * p) - std::max(x0, sx * p);
++                                ink += wx; red += unsigned(c.r) * wx; green += unsigned(c.g) * wx; blue += unsigned(c.b) * wx;
++                            }
++                            if (!ink) continue;
++                            const palette::Rgba colour{
++                                std::uint8_t((red + ink / 2) / ink),
++                                std::uint8_t((green + ink / 2) / ink),
++                                std::uint8_t((blue + ink / 2) / ink),
++                                255
++                            };
++                            const unsigned opacity = (ink * 25500 + 5000) / 10000;
++                            write_pixel(dst_row + std::size_t(dst_x + gx) * 4, colour, opacity, true);
++                        } else {
++                            for (unsigned sx = sx_start; sx < fw && sx * p < x1; ++sx) {
++                                if (!col_ink[sx]) continue;
++                                const unsigned wx = std::min(x1, (sx + 1) * p) - std::max(x0, sx * p);
++                                ink += col_ink[sx] * wx;
++                                red += col_r[sx] * wx;
++                                green += col_g[sx] * wx;
++                                blue += col_b[sx] * wx;
++                            }
++                            if (!ink) continue;
++                            const palette::Rgba colour{
++                                std::uint8_t((red + ink / 2) / ink),
++                                std::uint8_t((green + ink / 2) / ink),
++                                std::uint8_t((blue + ink / 2) / ink),
++                                255
++                            };
++                            const unsigned opacity = (ink * 255 + 5000) / 10000;
++                            write_pixel(dst_row + std::size_t(dst_x + gx) * 4, colour, opacity, true);
++                        }
++                    }
++                }
++            }
++            return;
++        }
++
++        // Fallback for unusually wide frames (> kMaxFastWidth).
++        for (int gy = y_begin; gy < y_end; ++gy) {
++            const int pixel_y = dst_y + gy;
++            const unsigned y0 = unsigned(gy) * 100, y1 = y0 + 100;
++            for (int gx = x_begin; gx < x_end; ++gx) {
++                const int pixel_x = dst_x + gx;
++                const unsigned x0 = unsigned(gx) * 100, x1 = x0 + 100;
++                if (coverage) {
++                    unsigned sum = 0;
++                    for (unsigned sy = y0 / p; sy < fh && sy * p < y1; ++sy)
++                        for (unsigned sx = x0 / p; sx < fw && sx * p < x1; ++sx) {
++                            const unsigned wx = std::min(x1, (sx + 1) * p) - std::max(x0, sx * p);
++                            const unsigned wy = std::min(y1, (sy + 1) * p) - std::max(y0, sy * p);
++                            sum += unsigned(src_pixels[sy * fw + sx]) * wx * wy;
++                        }
++                    const unsigned opacity = std::uint8_t((sum + 5000) / 10000);
++                    if (!opacity) continue;
++                    write_pixel(&framebuffer[(std::size_t(pixel_y) * fbW + std::uint32_t(pixel_x)) * 4], {255, 255, 255, 255}, opacity, true);
++                } else {
++                    unsigned ink = 0, red = 0, green = 0, blue = 0;
++                    for (unsigned sy = y0 / p; sy < fh && sy * p < y1; ++sy)
++                        for (unsigned sx = x0 / p; sx < fw && sx * p < x1; ++sx) {
++                            const auto index = src_pixels[sy * fw + sx];
++                            if (!index) continue;
++                            const auto c = pal_entries[index];
++                            const unsigned wx = std::min(x1, (sx + 1) * p) - std::max(x0, sx * p);
++                            const unsigned wy = std::min(y1, (sy + 1) * p) - std::max(y0, sy * p);
++                            const unsigned weight = wx * wy;
++                            ink += weight; red += c.r * weight; green += c.g * weight; blue += c.b * weight;
++                        }
++                    if (!ink) continue;
++                    const palette::Rgba colour{
++                        std::uint8_t((red + ink / 2) / ink),
++                        std::uint8_t((green + ink / 2) / ink),
++                        std::uint8_t((blue + ink / 2) / ink),
++                        255
++                    };
++                    write_pixel(&framebuffer[(std::size_t(pixel_y) * fbW + std::uint32_t(pixel_x)) * 4], colour, (ink * 255 + 5000) / 10000, true);
++                }
              }
          }
-@@ -158,9 +265,25 @@ private:
+     }
+@@ -158,9 +477,25 @@ private:
          }
      }
  
