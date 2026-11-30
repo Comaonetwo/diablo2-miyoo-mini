@@ -8421,7 +8421,7 @@ index 5515504..4206c72 100644
  
  }  // namespace d2d::dt1
 diff --git a/components/font/font.hpp b/components/font/font.hpp
-index 7036af4..9cbfe22 100644
+index 7036af4..6bc997d 100644
 --- a/components/font/font.hpp
 +++ b/components/font/font.hpp
 @@ -24,9 +24,12 @@
@@ -8634,12 +8634,12 @@ index 7036af4..9cbfe22 100644
 +        if (p == 100) {
 +            for (int gy = y_begin; gy < y_end; ++gy) {
 +                const auto* src_row = src_pixels + std::size_t(gy) * fw;
-+                auto* dst_row = framebuffer.data() + (std::size_t(dst_y + gy) * fbW + std::size_t(dst_x)) * 4;
++                auto* dst_row = framebuffer.data() + std::size_t(dst_y + gy) * fbW * 4;
 +                if (coverage) {
 +                    for (int gx = x_begin; gx < x_end; ++gx) {
 +                        const unsigned opacity = src_row[gx];
 +                        if (!opacity) continue;
-+                        auto* pixel = dst_row + std::size_t(gx) * 4;
++                        auto* pixel = dst_row + std::size_t(dst_x + gx) * 4;
 +                        if (opacity == 255) {
 +                            const std::uint8_t rgb[]{tint_red, tint_green, tint_blue};
 +                            for (int c = 0; c < 3; ++c) pixel[c] = brighten ? std::max(pixel[c], rgb[c]) : rgb[c];
@@ -8657,7 +8657,7 @@ index 7036af4..9cbfe22 100644
 +                    for (int gx = x_begin; gx < x_end; ++gx) {
 +                        const auto idx = src_row[gx];
 +                        if (!idx) continue;
-+                        write_pixel(dst_row + std::size_t(gx) * 4, pal_entries[idx], 255, false);
++                        write_pixel(dst_row + std::size_t(dst_x + gx) * 4, pal_entries[idx], 255, false);
 +                    }
 +                }
 +            }
@@ -8689,7 +8689,7 @@ index 7036af4..9cbfe22 100644
 +                            for (unsigned sx = 0; sx < fw; ++sx) col_sum[sx] += unsigned(srow[sx]) * wy;
 +                        }
 +                    }
-+                    auto* dst_row = framebuffer.data() + (std::size_t(dst_y + gy) * fbW + std::size_t(dst_x)) * 4;
++                    auto* dst_row = framebuffer.data() + std::size_t(dst_y + gy) * fbW * 4;
 +                    unsigned sx_start = unsigned(x_begin) * 100 / p;
 +                    for (int gx = x_begin; gx < x_end; ++gx) {
 +                        const unsigned x0 = unsigned(gx) * 100, x1 = x0 + 100;
@@ -8714,7 +8714,7 @@ index 7036af4..9cbfe22 100644
 +                            opacity = std::uint8_t((sum + 5000) / 10000);
 +                        }
 +                        if (!opacity) continue;
-+                        auto* pixel = dst_row + std::size_t(gx) * 4;
++                        auto* pixel = dst_row + std::size_t(dst_x + gx) * 4;
 +                        if (opacity == 255) {
 +                            for (int c = 0; c < 3; ++c) pixel[c] = brighten ? std::max(pixel[c], rgb[c]) : rgb[c];
 +                        } else {
@@ -8756,7 +8756,7 @@ index 7036af4..9cbfe22 100644
 +                            }
 +                        }
 +                    }
-+                    auto* dst_row = framebuffer.data() + (std::size_t(dst_y + gy) * fbW + std::size_t(dst_x)) * 4;
++                    auto* dst_row = framebuffer.data() + std::size_t(dst_y + gy) * fbW * 4;
 +                    unsigned sx_start = unsigned(x_begin) * 100 / p;
 +                    for (int gx = x_begin; gx < x_end; ++gx) {
 +                        const unsigned x0 = unsigned(gx) * 100, x1 = x0 + 100;
@@ -8767,7 +8767,7 @@ index 7036af4..9cbfe22 100644
 +                            if (!index) continue;
 +                            auto c = pal_entries[index];
 +                            c.a = 255;
-+                            write_pixel(dst_row + std::size_t(gx) * 4, c, 255, false);
++                            write_pixel(dst_row + std::size_t(dst_x + gx) * 4, c, 255, false);
 +                            continue;
 +                        }
 +                        unsigned ink = 0, red = 0, green = 0, blue = 0;
@@ -8787,7 +8787,7 @@ index 7036af4..9cbfe22 100644
 +                                255
 +                            };
 +                            const unsigned opacity = (ink * 25500 + 5000) / 10000;
-+                            write_pixel(dst_row + std::size_t(gx) * 4, colour, opacity, true);
++                            write_pixel(dst_row + std::size_t(dst_x + gx) * 4, colour, opacity, true);
 +                        } else {
 +                            for (unsigned sx = sx_start; sx < fw && sx * p < x1; ++sx) {
 +                                if (!col_ink[sx]) continue;
@@ -8805,7 +8805,7 @@ index 7036af4..9cbfe22 100644
 +                                255
 +                            };
 +                            const unsigned opacity = (ink * 255 + 5000) / 10000;
-+                            write_pixel(dst_row + std::size_t(gx) * 4, colour, opacity, true);
++                            write_pixel(dst_row + std::size_t(dst_x + gx) * 4, colour, opacity, true);
 +                        }
 +                    }
 +                }
