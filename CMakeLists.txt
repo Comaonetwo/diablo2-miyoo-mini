@@ -346,6 +346,11 @@ target_include_directories(d2-fb-scalar-test PRIVATE src)
 target_compile_definitions(d2-fb-scalar-test PRIVATE D2MINI_FORCE_SCALAR_FILTER=1)
 add_test(NAME scalar-frame-filter-reference COMMAND d2-fb-scalar-test)
 
+add_executable(d2-async-present-test tests/async_present.cpp)
+target_include_directories(d2-async-present-test PRIVATE src)
+target_link_libraries(d2-async-present-test PRIVATE Threads::Threads)
+add_test(NAME async-dualcore-present COMMAND d2-async-present-test)
+
 add_executable(d2-frame-visibility-test tests/frame_visibility.cpp)
 target_include_directories(d2-frame-visibility-test PRIVATE src)
 add_test(NAME frame-visibility-before-decode COMMAND d2-frame-visibility-test)
