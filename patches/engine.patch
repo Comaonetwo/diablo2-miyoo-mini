@@ -2504,7 +2504,7 @@ index 1a4888c..8be3a7b 100644
  }
  
 diff --git a/apps/d2d/main.cpp b/apps/d2d/main.cpp
-index 7906cf1..59cfcf0 100644
+index 7906cf1..4765cba 100644
 --- a/apps/d2d/main.cpp
 +++ b/apps/d2d/main.cpp
 @@ -1,3 +1,4 @@
@@ -3189,10 +3189,13 @@ index 7906cf1..59cfcf0 100644
              case Screen::InGame: {
 +                if (scene) scene->release_class_sprites();
                  town.typed = text_this_frame;
-                 // The act's palette follows the player's level.
-                 if (const int act = town.view_act(); act != scene->palette_act)
-                     load_act_palettes(*scene, scene->mpqs, act);
+-                // The act's palette follows the player's level.
+-                if (const int act = town.view_act(); act != scene->palette_act)
+-                    load_act_palettes(*scene, scene->mpqs, act);
 -                town.update(framebuffer, mouse, keys_this_frame, screen, audio, now_ms, last_ms);
++                // The palette follows Levels.txt Pal (FUN_00465600: Hell1..3 use Act 4's).
++                if (const int pal_act = town.view_palette(); pal_act != scene->palette_act)
++                    load_act_palettes(*scene, scene->mpqs, pal_act);
 +                ++scene->render_generation;
 +                g_profile_render=(scene->render_generation%4)==0;g_render_profile={};
 +                if (port_saved_return) screen = Screen::CharSelect;
@@ -5221,7 +5224,7 @@ index 0000000..7270bf6
 +
 +}
 diff --git a/apps/d2d/town.cpp b/apps/d2d/town.cpp
-index 59369b9..cd62396 100644
+index 59369b9..91cc84d 100644
 --- a/apps/d2d/town.cpp
 +++ b/apps/d2d/town.cpp
 @@ -2,9 +2,16 @@
@@ -5771,7 +5774,12 @@ index 59369b9..cd62396 100644
          draw(framebuffer, mouse, frame_ms);
      }
  
-@@ -1361,16 +1515,19 @@ auto Town::view_act() const -> int { return view.level ? d2d::rules::level_ids::
+@@ -1357,20 +1511,24 @@ auto Town::quest_bits() const -> const d2d::rules::QuestBits& {
+ // The player's act (0-based): the act of the level the View has them on
+ // (acts 1 and 2 so far; a joined game's too).
+ auto Town::view_act() const -> int { return view.level ? d2d::rules::level_ids::act_of(view.level->id) : 0; }
++auto Town::view_palette() const -> int { return view.level && view.level->pal >= 0 ? view.level->pal : view_act(); }
+ 
  auto Town::toggle_quest_log() -> void {
          if (quest_log.open) { quest_log.open = false; return; }
          quest_log_open(quest_log, quest_bits(), quest_state(), view_act());
@@ -5794,7 +5802,7 @@ index 59369b9..cd62396 100644
          auto out = level_buttons(character.stats, left_open, inv_open || tree_open, char_open, tree_open, store.npc >= 0);
          out.stats_down = stats_down;
          out.skills_down = skills_down;
-@@ -1394,8 +1551,8 @@ auto Town::input(const Mouse& mouse, bool over_ui) const -> std::vector<Command>
+@@ -1394,8 +1552,8 @@ auto Town::input(const Mouse& mouse, bool over_ui) const -> std::vector<Command>
          if (over_ui) return out;
          // Screen -> world: invert the iso projection around the player,
          // who sits at (kW/2, kViewY).
@@ -5805,7 +5813,7 @@ index 59369b9..cd62396 100644
          const float world_x = cam_x + (iso_u + iso_v) / 2, world_y = cam_y + (iso_v - iso_u) / 2;
          const int hovered_monster_index = hovered_monster();
          const bool live = hovered_monster_index >= 0 && view.monsters[std::size_t(hovered_monster_index)].alive();
-@@ -1416,8 +1573,13 @@ auto Town::input(const Mouse& mouse, bool over_ui) const -> std::vector<Command>
+@@ -1416,8 +1574,13 @@ auto Town::input(const Mouse& mouse, bool over_ui) const -> std::vector<Command>
          return out;
      }
  
@@ -5820,7 +5828,7 @@ index 59369b9..cd62396 100644
              && !game_menu.open && npc_menu.npc < 0 && speech.npc < 0 && store.npc < 0 && !held && identify_with < 0
              && !skillbar.picking && !chat_typing && !trade_gold_typing && !(net_game && net_game->trade.state != 0);
      }
-@@ -1430,26 +1592,110 @@ auto Town::pad_act() -> void {
+@@ -1430,26 +1593,110 @@ auto Town::pad_act() -> void {
              const auto face = pad::world_step(pad_move.x, pad_move.y, kIsoW, kIsoH, 1.f);
              pad_face_x = face.x; pad_face_y = face.y;
          }
@@ -5941,7 +5949,7 @@ index 59369b9..cd62396 100644
                  send(cmd::Pickup{ drops[std::size_t(pick)].id });
                  return;
              }
-@@ -1458,7 +1704,7 @@ auto Town::pad_act() -> void {
+@@ -1458,7 +1705,7 @@ auto Town::pad_act() -> void {
                  for (std::size_t i = 0; i < level->npcs.size(); ++i) {
                      const auto& npc = level->npcs[i];
                      const UnitState* state = i < view.npc_states.size() ? &view.npc_states[i] : nullptr;
@@ -5950,7 +5958,7 @@ index 59369b9..cd62396 100644
                      if (state && !state->mode.empty() && npc.root == "objects" && !(npc.selectable >> game::mode_index(state->mode) & 1)) continue;
                      things.push_back({ int(i), state ? state->x : npc.x, state ? state->y : npc.y });
                  }
-@@ -1478,9 +1724,9 @@ auto Town::pad_walk() -> void {
+@@ -1478,9 +1725,9 @@ auto Town::pad_walk() -> void {
          if (walk) {
              const auto step = pad::world_step(pad_move.x, pad_move.y, kIsoW, kIsoH, 6.f);
              // Walk or run is the run toggle's (R, the left stick's click), as with the mouse.
@@ -5962,7 +5970,7 @@ index 59369b9..cd62396 100644
          }
          pad_walking = walk;
      }
-@@ -1491,7 +1737,7 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
+@@ -1491,7 +1738,7 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
              const auto rows = skillbar.rows(on_left);
              for (std::size_t row = 0; row < rows.size(); ++row)
                  for (std::size_t col = 0; col < rows[row].size(); ++col)
@@ -5971,7 +5979,7 @@ index 59369b9..cd62396 100644
                          const auto [x, y] = skillbar.picker_at(rows, on_left, int(row), int(col));
                          return PadFocus{ 3000 + skillbar.picking, x + SkillBar::kIcon / 2, y - SkillBar::kIcon / 2 };
                      }
-@@ -1502,6 +1748,18 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
+@@ -1502,6 +1749,18 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
              const int row = game_menu.menu == 0 ? 1 : count - 1;        // the main menu: Save and Exit; a submenu: its Previous
              return PadFocus{ 1000 + game_menu.menu, int(kScreenWidth) / 2, game_menu.top() + game_menu.step() * row + count + game_menu.step() / 2 };
          }
@@ -5990,7 +5998,7 @@ index 59369b9..cd62396 100644
          if (npc_menu.npc >= 0) {
              int base = npc_menu.y;
              for (const auto& line : npc_menu.lines) {                   // the topmost line you can choose
-@@ -1519,11 +1777,56 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
+@@ -1519,11 +1778,56 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
          std::vector<pad::Point> points;
          if (!scene) return points;
          const auto centre = [&](int x, int y, int width, int height) { points.push_back({ x + width / 2, y + height / 2 }); };
@@ -6048,7 +6056,7 @@ index 59369b9..cd62396 100644
          for (const auto& [layout, panel] : grids) {
              std::vector<bool> taken(std::size_t(layout->cols * layout->rows));
              for (const auto& item : character.items) {
-@@ -1550,9 +1853,12 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
+@@ -1550,9 +1854,12 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
                      const auto [x, y] = skillbar.picker_at(rows, on_left, int(row), int(col));
                      centre(x, y - SkillBar::kIcon, SkillBar::kIcon, SkillBar::kIcon);
                  }
@@ -6062,7 +6070,7 @@ index 59369b9..cd62396 100644
              if (held) centre(96, 123, 10 * 29, 10 * 29);
              else
                  for (const auto& stock : store.tabs[std::size_t(store.tab)]) {
-@@ -1563,12 +1869,55 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
+@@ -1563,12 +1870,55 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
          return points;
      }
  
@@ -6121,7 +6129,7 @@ index 59369b9..cd62396 100644
          const auto& inv = scene->inv_layout[std::size_t(std::max(character.character_class, 0))];
          for (const auto& item : character.items) {
              if (item.location != d2d::d2s::item_location::kStored || item.panel != d2d::d2s::item_panel::kInventory) continue;
-@@ -1901,12 +2250,22 @@ auto Town::walk(const Mouse& mouse, bool over_ui, std::uint32_t frame_ms, std::u
+@@ -1901,12 +2251,22 @@ auto Town::walk(const Mouse& mouse, bool over_ui, std::uint32_t frame_ms, std::u
          // sounds, the server's frame (FUN_0052fc20) doesn't run.
          if (!net_game && game_menu.open) world_ms = frame_ms;
          bool ticked = false;
@@ -6146,7 +6154,7 @@ index 59369b9..cd62396 100644
          if (!ticked && view.level == world.level) return;
          publish();
          // What the World said, handled once the View it came in is here
-@@ -1930,10 +2289,7 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
+@@ -1930,10 +2290,7 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
                  if (level_changed->keep_map) automap.open = other_automaps[level_changed->from->layer].open;
              }
              hovered_npc = -1;
@@ -6158,7 +6166,7 @@ index 59369b9..cd62396 100644
              npc_menu = {}; store = {}; speech = {}; waypoint = {}; menu_after_speech = -1;
              level_ms = frame_ms;                                  // its song comes in 3 s later
              return;
-@@ -1946,15 +2302,15 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
+@@ -1946,15 +2303,15 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
              return;
          }
          const auto& open_ui = std::get<ev::OpenUI>(event);
@@ -6178,7 +6186,7 @@ index 59369b9..cd62396 100644
              return;
          }
          // A joined game's lines are the host's (0x27, net_quests): ones that
-@@ -2065,6 +2421,9 @@ auto Town::open_menu(int npc) -> void {
+@@ -2065,6 +2422,9 @@ auto Town::open_menu(int npc) -> void {
  // Widescreen: the world draws into `framebuffer` (wider than kScreenWidth)
  // and everything else into its centre 800x600, as it always did.
  auto Town::draw(std::vector<std::uint8_t>& framebuffer, const Mouse& mouse, std::uint32_t frame_ms) -> void {
@@ -6188,7 +6196,7 @@ index 59369b9..cd62396 100644
      const int screen_w = fb_width(framebuffer);
      if (screen_w == int(kScreenWidth)) return draw_view(framebuffer, nullptr, mouse, frame_ms);
      const int off = (screen_w - int(kScreenWidth)) / 2;
-@@ -2084,6 +2443,11 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2084,6 +2444,11 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          }
          if (pmode < 0) unit.mode_ms = std::max(unit.mode_ms, walk_ms);     // a swing's end restarts it too
          const int ui_cls = kSaveClassToUi[std::max(character.character_class, 0)];
@@ -6200,7 +6208,7 @@ index 59369b9..cd62396 100644
          // Monsters in view, as units the world draws by depth.
          std::vector<Unit> extra;
          // The camera (and the player's unit) between the World's last two
-@@ -2095,6 +2459,7 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2095,6 +2460,7 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          cam_y = jump ? unit.y : prev_y + (unit.y - prev_y) * blend;
          state_clock.now = frame_ms;
          view_units(*scene, view, cam_x, cam_y, &merc_label, extra, den_beams, frame_ms, &character.name, std::max(character.character_class, 0), &state_clock);
@@ -6208,7 +6216,7 @@ index 59369b9..cd62396 100644
          // The host's overhead messages (0x26 type 5): a shrine's comes as
          // its string id in decimal ("3684", ShrMsg1). Each stays (length x 8
          // + 125) frames (FUN_00661110). An object's goes on d2d's object
-@@ -2143,7 +2508,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2143,7 +2509,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          std::uint32_t mode_ms = unit.mode_ms;
          float rate = pmode >= 0 && pmode != kModeDD ? view.prate : 1.f;
          if (!view.seq.empty() && attack_mode(pmode)) { std::tie(mode, mode_ms) = view_seq(*scene, int(cls), view, frame_ms); rate = 1.f; }   // an SQ skill's frame
@@ -6225,7 +6233,7 @@ index 59369b9..cd62396 100644
          render_ingame(framebuffer, *scene, *view.level, ui_cls,
                        view.gfx,
                        character.name, character.hardcore,
-@@ -2156,9 +2530,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2156,9 +2531,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
                        nullptr, nullptr, nullptr, extra, rate, light.pal ? &light : nullptr, level->rain ? &rain : nullptr,
                        !(pmode == kModeDD && !view.corpses.empty()),    // dead, the corpse lies there instead
                        &player_look, alt_held || (SDL_GetModState() & SDL_KMOD_ALT) != 0,   // D2's "Show Items" (Alt)
@@ -6242,7 +6250,7 @@ index 59369b9..cd62396 100644
          if (net_game && net_game->trade.state != 0) {
              std::vector<d2d::d2s::Item> theirs;
              for (const auto& [id, stocked] : net_game->store_items) {
-@@ -2173,8 +2552,8 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2173,8 +2553,8 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
              draw_trade(framebuffer, *scene, trade.state, with.empty() ? std::string("Another player") : with, character.name, theirs, trade.ours, trade.their_gold,
                         trade.our_gold, trade_gold_typing ? &*trade_gold_typing : nullptr, held ? -1 : mouse.x, held ? -1 : mouse.y, nullptr);
          }
@@ -6253,7 +6261,7 @@ index 59369b9..cd62396 100644
          if (quest_log_was_open && !quest_log.open) {    // shut by any means (FUN_00455ae0 → FUN_004a28d0)
              quest_log.open = true;
              quest_log_close(quest_log, quest_bits(), quest_state());
-@@ -2187,10 +2566,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2187,10 +2567,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
                              skill_pressed, held ? -1 : mouse.x, held ? -1 : mouse.y);
          if (waypoint.open)
              draw_waypoints(framebuffer, *scene, waypoint, character.header, character.expansion, level->id, mouse.x, mouse.y);
@@ -6274,7 +6282,7 @@ index 59369b9..cd62396 100644
      }
  
 diff --git a/apps/d2d/town.hpp b/apps/d2d/town.hpp
-index caac2c9..2e6f76f 100644
+index caac2c9..3e97a4e 100644
 --- a/apps/d2d/town.hpp
 +++ b/apps/d2d/town.hpp
 @@ -5,6 +5,7 @@
@@ -6371,15 +6379,16 @@ index caac2c9..2e6f76f 100644
          have_world = world.level && !world.level->dt1s.empty();
          view = world.view();
          level = view.level;
-@@ -320,6 +343,7 @@ struct Town {
+@@ -320,6 +343,8 @@ struct Town {
      [[nodiscard]] const d2d::rules::QuestBits& quest_bits() const;
      [[nodiscard]] QuestState quest_state() const { return { view.quest_log, view.game_quests, view.den_left }; }
      int view_act() const;
++    int view_palette() const;
 +    bool compact_hud_active() const;
      void toggle_quest_log();               // Q and the mini-panel (FUN_004a3fe0)
      [[nodiscard]] QuestLogButton quest_log_button_now() const;
  
-@@ -338,6 +362,7 @@ struct Town {
+@@ -338,6 +363,7 @@ struct Town {
      int menu_after_speech = -1;                    // the NPC whose menu opens once its quest speech ends
      bool questdone_sound = false;                  // the quest log's done animation began (draw → update)
      bool quest_log_was_open = false;               // UI 0xf last frame: shutting it marks the animations seen (FUN_004a28d0)
@@ -8091,38 +8100,141 @@ index 0000000..beae191
 +};
 +}
 diff --git a/components/drlg/drlg.hpp b/components/drlg/drlg.hpp
-index 33de795..6716dfc 100644
+index 33de795..66c9e41 100644
 --- a/components/drlg/drlg.hpp
 +++ b/components/drlg/drlg.hpp
-@@ -66,6 +66,12 @@ inline const std::vector<Record> kAct4Outdoors = {
+@@ -66,6 +66,19 @@ inline const std::vector<Record> kAct4Outdoors = {
      { Place::Beside, level_ids::kCityOfTheDamned, 2 } };
  inline const std::vector<Record> kAct4Chaos = { { Place::Anchor, level_ids::kChaosSanctuary, -1 } };
  
-+// Act 5's first outdoor chain: Harrogath (109) at (1000, 1000) and Bloody
-+// Foothills (110) directly west at (760, 1000), both anchored by Levels.txt.
++// Act 5's chains (0x6f0de0, 0x6f0ed0; FUN_00678a70), neither with a
++// check: Harrogath (109) and the Bloody Foothills (110, linked to it) at
++// their Levels.txt offsets, the Frigid Highlands (111, FUN_0067d830) left
++// of the Foothills, the Arreat Plateau (112, FUN_0067d980) beside the
++// Highlands; the Frozen Tundra (117, FUN_0067d8e0) alone at its offset.
++// The three roll their own size: 64x160 (dir 0) or 160x64 (dir 1).
 +inline const std::vector<Record> kAct5Outdoors = {
 +    { Place::Anchor, level_ids::kHarrogath, -1 },
-+    { Place::Anchor, level_ids::kBloodyFoothills, -1 } };
++    { Place::Anchor, level_ids::kBloodyFoothills, 0 },
++    { Place::Anchor, level_ids::kFrigidHighlands, 1 },
++    { Place::Anchor, level_ids::kArreatPlateau, 2 } };
++inline const std::vector<Record> kAct5Tundra = { { Place::Anchor, level_ids::kFrozenTundra, -1 } };
 +
  // Which (town dir, town flip, Blood Moor dir, Blood Moor flip) are allowed
  // (0x6f1158), indexed dir + 4 flip + 8 bm_dir + 32 bm_flip.
  inline constexpr std::array<std::uint8_t, 64> kTownAllowed = {
-@@ -291,6 +297,10 @@ inline std::vector<Placed> act4_layout(const LevelDefs& defs, d2d::rules::Rng ac
+@@ -291,6 +304,50 @@ inline std::vector<Placed> act4_layout(const LevelDefs& defs, d2d::rules::Rng ac
      return outdoors;
  }
  
 +inline std::vector<Placed> act5_layout(const LevelDefs& defs, d2d::rules::Rng act_seed) {
-+    return place_chain(kAct5Outdoors, defs, act_seed, false, false);
++    // Each chain copies the act seed (FUN_006772c0), so the Highlands and the
++    // Tundra roll the same first draw. No chain checks overlaps.
++    auto anchor = [&](int level) {
++        Placed placement{ level };
++        if (const auto found = defs.find(level); found != defs.end()) {
++            placement.x = found->second.offset_x; placement.y = found->second.offset_y;
++            placement.width = found->second.width; placement.height = found->second.height;
++        }
++        return placement;
++    };
++    auto sized = [](Placed& placement, int dir) {
++        placement.dir = dir;
++        placement.width = dir == 0 ? 64 : 160;
++        placement.height = dir == 0 ? 160 : 64;
++    };
++    std::vector<Placed> out;
++    {
++        auto seed = act_seed;
++        out.push_back(anchor(level_ids::kHarrogath));
++        out.push_back(anchor(level_ids::kBloodyFoothills));
++        const Placed foothills = out.back();
++        Placed highlands{ level_ids::kFrigidHighlands };                 // FUN_0067d830: left of the Foothills, bottom 16 above theirs
++        sized(highlands, int(seed.next() & 1));
++        highlands.x = foothills.x - highlands.width;
++        highlands.y = foothills.y + foothills.height - highlands.height - 16;
++        out.push_back(highlands);
++        Placed plateau{ level_ids::kArreatPlateau };                     // FUN_0067d980: 0x6f1f7c[dir + 2 * the Highlands' dir]
++        static constexpr std::array<std::pair<int, int>, 4> kPlateau = { { { 0, -160 }, { -96, -64 }, { -64, -96 }, { -160, 0 } } };
++        sized(plateau, int(seed.next() & 1));
++        const auto [off_x, off_y] = kPlateau[std::size_t(plateau.dir + 2 * highlands.dir)];
++        plateau.x = highlands.x + off_x;
++        plateau.y = highlands.y + off_y;
++        out.push_back(plateau);
++    }
++    {
++        auto seed = act_seed;
++        Placed tundra = anchor(level_ids::kFrozenTundra);                // FUN_0067d8e0: its offset, its own size
++        sized(tundra, int(seed.next() & 1));
++        out.push_back(tundra);
++    }
++    return out;
 +}
 +
  // Lut Gholein's preset file (LvlPrest File1 / File2): the side the Rocky
  // Waste went (FUN_006772c0 reads the next record's dir for level 40):
  // 1 left, 2 above.
 diff --git a/components/drlg/maze.hpp b/components/drlg/maze.hpp
-index da144b6..30fc1bf 100644
+index da144b6..ab69083 100644
 --- a/components/drlg/maze.hpp
 +++ b/components/drlg/maze.hpp
-@@ -153,7 +153,7 @@ struct Room {
+@@ -115,7 +115,8 @@ inline constexpr std::array<std::array<int, 2>, 16> kHaremDefs = { { { 0, 0 }, {
+ // A LevelType's first maze def (FUN_006709b0, FUN_006735f0, FUN_006738c0):
+ // act 1's caves (3), crypts (4), Barracks (7), Jail (8), Catacombs (10);
+ // act 2's sewers (13), tombs (17), lair (18), Arcane Sanctuary (19);
+-// act 3's Durance (22), Flayer Dungeon (24), sewers (25); act 4's lava (28).
++// act 3's Durance (22), Flayer Dungeon (24), sewers (25); act 4's lava (28);
++// act 5's ice caves (33), Worldstone Keep (34) and the lava's rotation base (35).
+ inline int maze_base(int type) {
+     switch (type) {
+     case 22: return 0x2f1;
+@@ -130,13 +131,43 @@ inline int maze_base(int type) {
+     case 17: return 0x19d;
+     case 18: return 0x1e1;
+     case 19: return 0x1fd;
++    case 33: return 0x3ea;
++    case 34: return 0x422;
++    case 35: return 0x41c;
+     default: return 0x34;
+     }
+ }
+ // The types with theme rooms (FUN_006735f0) and with a file rotation
+-// (FUN_006738c0), of acts 1 to 4 (the River of Flame rotates, no themes).
++// (FUN_006738c0), of acts 1 to 5 (the River of Flame and act 5's ice, keep
++// and lava rotate, no themes; the temple neither).
+ inline bool maze_themes(int type) { return type == 3 || type == 4 || type == 7 || type == 8 || type == 10 || type == 13 || type == 17 || type == 22 || type == 24 || type == 25; }
+-inline bool maze_rotates(int type) { return maze_themes(type) || type == 18 || type == 28; }
++inline bool maze_rotates(int type) { return maze_themes(type) || type == 18 || type == 28 || type == 33 || type == 34 || type == 35; }
++// Act 5's temple (32) and lava (35) rooms by link mask (0x6ef6d8, 8-byte
++// rows {temple, lava}; 0 = none, the room keeps its def).
++inline constexpr std::array<std::array<int, 2>, 16> kAct5MaskDefs = { { { 0, 0 }, { 0, 1056 }, { 0, 1055 }, { 0, 1057 }, { 0, 1054 }, { 1045, 0 }, { 1044, 0 }, { 0, 0 },
++                                                                        { 0, 1053 }, { 1043, 0 }, { 1042, 0 }, { 0, 0 }, { 0, 1058 }, { 0, 0 }, { 0, 0 }, { 0, 0 } } };
++// Act 5's special tables (16-byte records, + 0x10 k): the temple's Down
++// (0x6f02f8, three rows) and Waypoint (0x6f0328); the ice caves' Prev
++// (0x6f0498), Next (0x6f04d8), Down (0x6f0518), Theme (0x6f0558, 115 only)
++// and Waypoint (0x6f0598); the keep's Next (0x6f0368) and Waypoint (0x6f03a8).
++inline constexpr std::array<Special, 4> kTempleDown{ { { 1042, 1046, -1, 1 }, { 1043, 1047, -1, 0 }, { 1045, 1048, -1, 3 }, { 1042, 1046, -1, 1 } } };
++inline constexpr std::array<Special, 4> kTempleWaypoint{ { { 1042, 1049, -1, 1 }, { 1043, 1050, -1, 0 }, { 1045, 1052, -1, 3 }, { 1044, 1051, -1, 2 } } };
++inline constexpr std::array<std::array<Special, 4>, 5> kIceSpecials = { {
++    { { { 1010, 1021, -1, 3 }, { 1004, 1019, -1, 0 }, { 1006, 1020, -1, 1 }, { 1003, 1018, -1, 2 } } },
++    { { { 1010, 1025, -1, 3 }, { 1004, 1023, -1, 0 }, { 1006, 1024, -1, 1 }, { 1003, 1022, -1, 2 } } },
++    { { { 1010, 1029, -1, 3 }, { 1004, 1027, -1, 0 }, { 1006, 1028, -1, 1 }, { 1003, 1026, -1, 2 } } },
++    { { { 1010, 1033, -1, 3 }, { 1004, 1031, -1, 0 }, { 1006, 1032, -1, 1 }, { 1003, 1030, -1, 2 } } },
++    { { { 1010, 1034, -1, 3 }, { 1004, 1036, -1, 0 }, { 1006, 1035, -1, 1 }, { 1003, 1037, -1, 2 } } } } };
++inline constexpr std::array<Special, 4> kKeepNext{ { { 1066, 1078, -1, 3 }, { 1060, 1080, -1, 0 }, { 1062, 1079, -1, 1 }, { 1059, 1081, -1, 2 } } };
++inline constexpr std::array<Special, 4> kKeepWaypoint{ { { 1066, 1082, -1, 3 }, { 1060, 1084, -1, 0 }, { 1062, 1083, -1, 1 }, { 1059, 1085, -1, 2 } } };
++// The keep's entrance by the side its three arms left free (0x6ef88c,
++// interleaved with the tombs' 0x6ef888).
++inline constexpr std::array<int, 4> kKeepEntrance = { 1075, 1077, 1076, 1074 };
++// The lava levels' two ends (0x6ef828, {def, side, file}), a pair by the
++// first room's seed & 3.
++struct LavaEnd { int def, side, file; };
++inline constexpr std::array<std::array<LavaEnd, 2>, 4> kLavaEnds = { { { { { 1054, 1, 0 }, { 1053, 3, 1 } } }, { { { 1054, 1, 1 }, { 1053, 3, 0 } } },
++                                                                      { { { 1055, 0, 1 }, { 1056, 2, 0 } } }, { { { 1055, 0, 0 }, { 1056, 2, 1 } } } } };
+ 
+ struct Room {
+     int x = 0, y = 0, width = 0, height = 0, def = 0, file = -1;
+@@ -153,7 +184,7 @@ struct Room {
  inline void preset_rooms(const OutdoorData& data, const Preset& preset, int def, int file, int x, int y, int fallback_w, int fallback_h,
                           d2d::rules::Rng& seed, std::vector<Outdoor::RoomSeed>& out) {
      const int width = preset.width && preset.height ? preset.width : fallback_w, height = preset.width && preset.height ? preset.height : fallback_h;
@@ -8131,8 +8243,118 @@ index da144b6..30fc1bf 100644
      const bool rolled = map && (preset.scan || preset.pops);
      std::vector<Unit> units;
      if (rolled) {
+@@ -250,6 +281,8 @@ inline std::vector<Outdoor::RoomSeed> generate_maze(const OutdoorData& data, con
+             def = kSpiderDefs[std::size_t(mask)];
+             if (level == level_ids::kSpiderCave && def == 0x296) def = 0x298;
+             if (level == level_ids::kSpiderCavern && def == 0x295) def = 0x297;
++        } else if (maze.type == 32 || maze.type == 35) {           // act 5's temple / lava: a table, 0 none
++            def = kAct5MaskDefs[std::size_t(mask)][maze.type == 32 ? 0 : 1];
+         }
+         if (def == 0) return;
+         room.def = def;
+@@ -306,9 +339,19 @@ inline std::vector<Outdoor::RoomSeed> generate_maze(const OutdoorData& data, con
+     // freed), then the last linked right to the first. 2 but the Kurast
+     // Sewers' first level, 5, whose ring then has four rooms made special.
+     bool grows = true;
+-    if (maze.type == 7 || maze.type == 8 || maze.type == 13 || maze.type == 14 || maze.type == 15 || maze.type == 18
+-        || maze.type == 22 || maze.type == 23 || maze.type == 24 || maze.type == 25) {
+-        grows = maze.type != 14 && maze.type != 15 && maze.type != 23;   // the harem, cellars and spider caves: the ring alone
++    const bool ice_single = maze.type == 33 && (level == level_ids::kFrozenRiver || level == level_ids::kDrifterCavern || level == level_ids::kIcyCellar);
++    if (ice_single) {
++        // Act 5's one-room ice caves (FUN_00673b30 at 0x673e52): the Frozen
++        // River's River A / B on a roll, the Drifter Cavern's Pool A, the Icy
++        // Cellar's Pool B.
++        grows = false;
++        auto& room = rooms[std::size_t(first)];
++        room.def = level == level_ids::kFrozenRiver ? ((seed.next() & 1) ? 1038 : 1039) : level == level_ids::kDrifterCavern ? 1040 : 1041;
++        room.special = true;
++        room.file = -1;
++    } else if (maze.type == 7 || maze.type == 8 || maze.type == 13 || maze.type == 14 || maze.type == 15 || maze.type == 18
++        || maze.type == 22 || maze.type == 23 || maze.type == 24 || maze.type == 25 || maze.type == 32 || maze.type == 33) {
++        grows = maze.type != 14 && maze.type != 15 && maze.type != 23 && maze.type != 32;   // the harem, cellars, spider caves and act 5's temple: the ring alone
+         const int size = level == level_ids::kKurastSewersLevel1 ? 5 : 2;
+         int last = first;
+         for (const auto& [side, count] : { std::pair{ 1, size - 1 }, std::pair{ 0, size - 1 }, std::pair{ 3, size - 1 }, std::pair{ 2, size - 2 } })
+@@ -364,18 +407,43 @@ inline std::vector<Outdoor::RoomSeed> generate_maze(const OutdoorData& data, con
+         for (std::size_t index = 0; index < kept.size(); ++index)
+             if (kept[index] >= 0) rooms[std::size_t(kept[index])].file = (int(index) / 15 + rotation) & 3;
+         rooms[std::size_t(first)].file = 4;
+-    } else if (maze.type == 17) {
++    } else if (maze.type == 17 || maze.type == 34) {
+         int def = 0x1e0;                                            // the Claw Viper Temple's second level: its one room
+         if (level == level_ids::kClawViperTempleLevel2) grows = false;
+         else {                                                      // FUN_006718c0: three arms off the first, the entrance faces the side left
+             int side = int(seed.next() & 3);
+             for (int arm_index = 0; arm_index < 3; ++arm_index, side = (side + 1) & 3) arm(first, side);
+-            def = kTombEntrance[std::size_t(side)];
++            def = maze.type == 34 ? kKeepEntrance[std::size_t(side)] : kTombEntrance[std::size_t(side)];   // the keep's Prev room (0x6ef88c)
+         }
+         auto& room = rooms[std::size_t(first)];
+         room.def = def;
+         room.special = true;
+         room.file = -1;
++    } else if (maze.type == 35) {
++        // Act 5's lava (FUN_00671430): a pair of ends off the first room on its
++        // own seed's roll (0x6ef828, fixed files), then LavaX (836) on all
++        // eight sides of each of the three (FUN_00671320, none skipped).
++        grows = false;
++        const auto& ends = kLavaEnds[std::size_t(rooms[std::size_t(first)].seed.next() & 3)];
++        for (const auto& end : ends) {
++            const int index = alloc(maze.width, maze.height);
++            if (!place(index, first, end.side)) { rooms.pop_back(); break; }
++            link(first, index, end.side);
++            add(index);
++            set_def(first);
++            auto& room = rooms[std::size_t(index)];
++            room.special = true; room.def = end.def; room.file = end.file;
++        }
++        const auto listed = list;
++        for (const int other_index : listed)
++            for (int side = 0; side < 8; ++side) {
++                const int index = alloc(maze.width, maze.height);
++                if (!place(index, other_index, side)) continue;
++                link(other_index, index, side);
++                add(index);
++                auto& room = rooms[std::size_t(index)];
++                room.special = true; room.def = 836; room.file = -1;
++            }
+     }
+ 
+     // Grow (FUN_00671210).
+@@ -402,8 +470,9 @@ inline std::vector<Outdoor::RoomSeed> generate_maze(const OutdoorData& data, con
+         // (FUN_00672be0); the sewers' after a roll for level 47's last side
+         // (FUN_00672810); none for the harem, cellars and Claw Viper 2.
+         int sewer_side = 1, turn = 0;
+-        const bool specials = maze.type != 14 && maze.type != 15 && maze.type != 23 && maze.type != 28 && !(maze.type == 17 && level == level_ids::kClawViperTempleLevel2);
++        const bool specials = maze.type != 14 && maze.type != 15 && maze.type != 23 && maze.type != 28 && maze.type != 35 && !ice_single && !(maze.type == 17 && level == level_ids::kClawViperTempleLevel2);
+         if (maze.type == 7) turn = court_file;
++        else if (maze.type == 32) turn = int(seed.next() % 3);                    // FUN_00673000: % 3
+         else if (maze.type == 17) {
+             for (const int other_index : list)
+                 if (const int def = rooms[std::size_t(other_index)].def; def >= 0x1ad) { turn = def == 0x1bc ? 3 : def == 0x1bd ? 1 : def == 0x1be ? 0 : 2; break; }
+@@ -461,7 +530,19 @@ inline std::vector<Outdoor::RoomSeed> generate_maze(const OutdoorData& data, con
+             room.file = file;
+             return index;
+         };
+-        if (maze.type == 28) {                                                      // FUN_00673320, the River of Flame
++        if (maze.type == 32) {                                                      // FUN_00673000: the temple's way down, 123's waypoint
++            special(kTempleDown[std::size_t(turn)]);
++            if (level == level_ids::kHallsOfPain) special(kTempleWaypoint[std::size_t(turn)]);
++        } else if (maze.type == 33 && specials) {                                   // FUN_00673530: up, on, down, 115's theme, the waypoint
++            special(kIceSpecials[0][std::size_t(turn)]);
++            special(kIceSpecials[1][std::size_t(turn)]);
++            special(kIceSpecials[2][std::size_t(turn)]);
++            if (level == level_ids::kGlacialTrail) special(kIceSpecials[3][std::size_t(turn)]);
++            special(kIceSpecials[4][std::size_t(turn)]);
++        } else if (maze.type == 34) {                                               // FUN_006730b0: the way on, 129's waypoint
++            special(kKeepNext[std::size_t(turn)]);
++            if (level == level_ids::kWorldstoneKeepLevel2) special(kKeepWaypoint[std::size_t(turn)]);
++        } else if (maze.type == 28) {                                                      // FUN_00673320, the River of Flame
+             // Warp Mesa below the lowest room, BridgeLava above the topmost,
+             // two Bridge rooms on up from it (no set_def), the forge swapped
+             // in on a roll, then a LavaX room on all eight sides of every
 diff --git a/components/drlg/outdoor.hpp b/components/drlg/outdoor.hpp
-index 34d8183..6eb404e 100644
+index 34d8183..b28eb1c 100644
 --- a/components/drlg/outdoor.hpp
 +++ b/components/drlg/outdoor.hpp
 @@ -22,14 +22,83 @@
@@ -8220,8 +8442,12 @@ index 34d8183..6eb404e 100644
      int populate = 1;                                   // LvlPrest Populate (0: its rooms flagged 0x800000, FUN_00666680)
      int logicals = 0;                                   // LvlPrest Logicals (1: areas by walls, FUN_0066d110)
      int animate = 0;                                    // LvlPrest Animate (1: its animated tiles keep every frame, FUN_0066d440)
-@@ -40,7 +109,7 @@ struct Sub {
-     int type = 0, check_all = 0, bord_type = 0;
+@@ -37,10 +106,10 @@ struct Preset {
+ };
+ // LvlSub.txt, one row: the stamp sheet and its odds per theme.
+ struct Sub {
+-    int type = 0, check_all = 0, bord_type = 0;
++    int type = 0, check_all = 0, bord_type = 0, grid = 1;  // grid: LvlSub GridSize (cells per DS1 cell, FUN_0066f3b0 +0x4c)
      std::uint32_t dt1_mask = 0;
      std::array<int, 5> prob{}, trials{}, max{};
 -    const d2d::ds1::Map* map = nullptr;
@@ -8229,42 +8455,275 @@ index 34d8183..6eb404e 100644
  };
  struct OutdoorData {
      std::unordered_map<int, Preset> presets;           // by Def
-@@ -1096,6 +1165,15 @@ struct Gen {
+@@ -1096,6 +1165,245 @@ struct Gen {
          for (int i = 0; i < 25; ++i)
              place((i % 5) * 3, (i / 5) * 3, kChaosPresets[std::size_t(i)], -1, false);
      }
-+    // ---- act 5's Bloody Foothills (LevelType 30, level 110): 240x48 = fifteen
-+    // 16x48 strips placed sequentially from west (879, Siege To Barricade) through
-+    // 878..866 (strip13..strip01) to east (865, Siege To Town touching Harrogath).
-+    // The strips transition smoothly across the ridge width and only match seams in
-+    // this exact order.
++    // ---- act 5's Bloody Foothills (FUN_0067e560; LevelType 30, level 110):
++    // 240x48 = fifteen 16x48 strips, Siege To Town (865) at the east end by
++    // Harrogath, then 866..879 (strip01..13, Siege To Barricade) each one
++    // strip further west; file 0 (no roll).
 +    void lay_siege() {
-+        for (int i = 0; i < 15; ++i)
-+            place(i * 2, 0, 879 - i, -1, false);
++        const auto [strip_w, strip_h] = cells_of(865);
++        (void)strip_h;
++        int x = cells_wide - strip_w;
++        for (int i = 0; i < 15 && x >= 0; ++i, x -= strip_w) place(x, 0, 865 + i, 0, false);
++    }
++
++    // ---- act 5's barricade levels (FUN_0067e600; LevelType 31): the Frigid
++    // Highlands (111), the Arreat Plateau (112) and the Frozen Tundra (117).
++    [[nodiscard]] bool is_barricade() const {
++        const int id = level.rect.level;
++        return id == level_ids::kFrigidHighlands || id == level_ids::kArreatPlateau || id == level_ids::kFrozenTundra;
++    }
++    [[nodiscard]] bool snowy() const { return level.rect.level == level_ids::kFrozenTundra; }
++    // 0x6f06f0: the barricade border rows (cliff border 1..12), dirt / snow.
++    static constexpr std::array<std::array<int, 2>, 12> kAct5Border = { { { 881, 957 }, { 882, 958 }, { 883, 959 }, { 884, 960 }, { 885, 961 }, { 886, 962 },
++                                                                         { 887, 963 }, { 888, 964 }, { 889, 965 }, { 890, 966 }, { 891, 967 }, { 892, 968 } } };
++    // FUN_0067dcf0: every outline edge in 16x16 pieces (2 cells) of the edge
++    // def (FUN_006755c0: 0x6f0fd0's kind, type 4 / 5), the vertex's corner
++    // piece after (FUN_00675600, doubled steps); a contact edge (flag 1) marks
++    // the two cells 4 and 2 short of its far end as exits (0x400). The
++    // Frigid Highlands' way to the Bloody Foothills is marked too (FUN_0067dca0).
++    void act5_borders() {
++        const int column = snowy() ? 1 : 0;
++        int vert_index = head;
++        do {
++            const auto& first = verts[std::size_t(vert_index)];
++            const auto& second = verts[std::size_t(first.next)];
++            const auto& third = verts[std::size_t(second.next)];
++            const int dx1 = sgn(second.x - first.x), dy1 = sgn(second.y - first.y), dx2 = sgn(third.x - second.x), dy2 = sgn(third.y - second.y);
++            const int kind = dx1 == -1 ? 0 : dy1 == -1 ? 1 : dx1 == 1 ? 2 : 3;
++            const int edge = (dx1 || dy1) ? kAct5Border[std::size_t(kind)][std::size_t(column)] : 0;
++            if (!(first.flags & 2) && edge) {
++                int x = first.x & ~1, y = first.y & ~1;
++                const int target_x = second.x & ~1, target_y = second.y & ~1;
++                for (int guard = 0; (x != target_x || y != target_y) && guard < 512; ++guard) {
++                    x += 2 * dx1;
++                    y += 2 * dy1;
++                    place(x, y, edge, -1, false);
++                    g2c.op(x, y, 1, 0);
++                }
++            }
++            if (first.flags & 1) {
++                const int exit_x = (std::max(first.x, second.x) - 4 * std::abs(dx1)) & ~1, exit_y = (std::max(first.y, second.y) - 4 * std::abs(dy1)) & ~1;
++                g2c.op(exit_x, exit_y, 0x400, 0);
++                g2c.op(exit_x + 2 * std::abs(dx1), exit_y + 2 * std::abs(dy1), 0x400, 0);
++            }
++            if (const int row = corner_row(sx2(2 * dx1) + 9 * (sx2(2 * dx2) + 2 * dy2) + 2 * dy1); row > 0 && row <= 12) {
++                place(second.x & ~1, second.y & ~1, kAct5Border[std::size_t(row - 1)][std::size_t(column)], -1, false);
++                g2c.op(second.x & ~1, second.y & ~1, 1, 0);
++            }
++            vert_index = first.next;
++        } while (vert_index != head);
++        if (level.rect.level == level_ids::kFrigidHighlands) {
++            g2c.op(cells_wide - 2, cells_high - 4, 0x400, 0);
++            g2c.op(cells_wide - 2, cells_high - 3, 0x400, 0);
++        }
++    }
++    // FUN_0067def0: from the top-right piece along the outline (0x6f1fd8's
++    // step by piece) to the bottom-left one, each cliff piece becomes its
++    // ravine piece; the two ends get the cliff/ravine joins (906, 905).
++    void act5_ravine() {
++        static constexpr std::array<std::pair<int, int>, 12> kStep = { { { -1, 0 }, { 0, -1 }, { 1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 0 },
++                                                                         { 0, 1 }, { -1, 0 }, { -1, 0 }, { 0, -1 }, { 1, 0 }, { 0, 1 } } };
++        const int cliff = snowy() ? 957 : 881, ravine = snowy() ? 969 : 893;
++        int x = cells_wide - 2, y = 0;
++        for (int guard = 0; (x != 0 || y != cells_high - 2) && guard < 4 * (cells_wide + cells_high); ++guard) {
++            const int index = int(g04.get(x, y)) - cliff;
++            if (index < 0 || index >= 12) { note("drlg: act 5 ravine walk left the border"); break; }
++            place(x, y, ravine + index, -1, false);
++            x += 2 * kStep[std::size_t(index)].first;
++            y += 2 * kStep[std::size_t(index)].second;
++        }
++        place(cells_wide - 2, 0, snowy() ? 982 : 906, -1, false);
++        place(0, cells_high - 2, snowy() ? 981 : 905, -1, false);
++    }
++    // FUN_0067db50: the first exit cell on each side gets its entrance /
++    // exit piece (top 909, bottom 908, left 910, right 907).
++    void act5_exits() {
++        const int file = level.rect.level == level_ids::kBloodyFoothills ? 1 : -1;
++        for (int x = 0; x < cells_wide; ++x) if (g2c.get(x, 0) & 0x400) { place(x, 0, 909, file, false); break; }
++        for (int x = 0; x < cells_wide; ++x) if (g2c.get(x, cells_high - 2) & 0x400) { place(x, cells_high - 2, 908, file, false); break; }
++        for (int y = 0; y < cells_high; ++y) if (g2c.get(0, y) & 0x400) { place(0, y, 910, file, false); break; }
++        for (int y = 0; y < cells_high; ++y) if (g2c.get(cells_wide - 2, y) & 0x400) { place(cells_wide - 2, y, 907, file, false); break; }
++    }
++    // FUN_0067da70 (0x6f1f9c): the cave mouths — the Arreat Plateau's way into
++    // the Crystalline Passage, the Frozen Tundra's way out of it and into the
++    // Glacial Trail: a 16x32 piece on the left / right side of a wide level,
++    // a 32x16 one on the top / bottom of a tall one.
++    void act5_caves() {
++        struct Mouth { int level, file; bool far; int tall_def, wide_def; };
++        static constexpr std::array<Mouth, 3> kMouths = { { { level_ids::kArreatPlateau, 0, false, 913, 914 },
++                                                            { level_ids::kFrozenTundra, 0, true, 983, 984 },
++                                                            { level_ids::kFrozenTundra, 0, false, 985, 986 } } };
++        const bool wide = level.rect.width > level.rect.height;
++        for (const auto& mouth : kMouths) {
++            if (mouth.level != level.rect.level) continue;
++            if (wide) place(mouth.far ? cells_wide - 2 : 0, 2, mouth.wide_def, mouth.file, false);
++            else place(2, mouth.far ? cells_high - 2 : 0, mouth.tall_def, mouth.file, false);
++        }
++    }
++    // FUN_0067e4b0: the Frigid Highlands' way down to the Bloody Foothills
++    // (880, 16x32) in its bottom-right corner, a ravine piece (896) above it.
++    void act5_frigid_link() {
++        if (level.rect.level != level_ids::kFrigidHighlands) return;
++        const auto [link_w, link_h] = cells_of(880);
++        const int x = cells_wide - link_w, y = cells_high - link_h;
++        place(x, y, 880, -1, false);
++        place(x, y - 2, 896, -1, false);
++    }
++    // FUN_0067e000 (0x6f2038): a barricade rule cell's (main index, sub
++    // index) as its def; -5 matches anything.
++    [[nodiscard]] int barricade_def(int style, int sequence) const {
++        struct Rule { int style, low, high, dirt, snow; };
++        static constexpr std::array<Rule, 10> kRules = { { { 0x31, 1, 16, 915, 987 }, { 0x31, 31, 46, 915, 987 }, { 0x30, 1, 1, 883, 959 },
++                                                           { 0x30, 2, 3, 881, 957 }, { 0x30, 4, 4, 884, 960 }, { 0x30, 5, 5, 895, 971 },
++                                                           { 0x30, 6, 7, 893, 969 }, { 0x30, 8, 8, 896, 972 }, { 0x30, 30, 30, 0, 0 },
++                                                           { 0x30, 31, 31, -5, -5 } } };
++        for (const auto& rule : kRules)
++            if (rule.style == style && sequence >= rule.low && sequence <= rule.high) {
++                const int base = snowy() ? rule.snow : rule.dirt;
++                return base == -5 ? -5 : base - rule.low + sequence;
++            }
++        return -5;   // ponytail: game.exe stops (DrlgOutSiege.cpp 0x1a5); never seen with the shipped rules
++    }
++    // FUN_0067e0e0 -> FUN_00670750: LvlSub type 12 (the barricade rules,
++    // GridSize 2), matched by FUN_0067e080 (each rule cell's def is the
++    // cell's or -5, and not an exit) and laid by FUN_0066f520 with defs from
++    // FUN_0067e000.
++    bool barricade_group(const Sub& sub, const d2d::ds1::Group& group) {
++        const auto& map = *sub.map;
++        const int grid = sub.grid;
++        const int spots_x = cells_wide - group.width * grid + 1, spots_y = cells_high - group.height * grid + 1;
++        if (spots_x <= 0 || spots_y <= 0) return false;
++        auto snap = [&](int value) { return value - value % grid; };
++        for (auto [spot_x, spot_y] : shuffled(spots_x, spots_y)) {
++            const int x = snap(spot_x), y = snap(spot_y);
++            bool matches = true;
++            for (int group_y = 0; group_y < group.height && matches; ++group_y)
++                for (int group_x = 0; group_x < group.width && matches; ++group_x) {
++                    const auto wall_word = word(map, map.walls(), group.x + group_x, group.y + group_y);
++                    const int cell_x = x + grid * group_x, cell_y = y + grid * group_y;
++                    const int def = barricade_def(int((wall_word >> 20) & 0x3f), int((wall_word >> 8) & 0xff));
++                    if (def == -5) continue;
++                    if (std::uint32_t(def) != g04.get(cell_x, cell_y) || (g2c.get(cell_x, cell_y) & 0x400)) matches = false;
++                }
++            if (!matches) continue;
++            const int variant = seed(group.variants);
++            const int xoff = (group.width + 1) * (variant + 1);
++            for (int group_y = 0; group_y < group.height; ++group_y)
++                for (int group_x = 0; group_x < group.width; ++group_x) {
++                    const auto wall_word = word(map, map.walls(), group.x + xoff + group_x, group.y + group_y);
++                    const auto floor_word = word(map, map.floors(), group.x + xoff + group_x, group.y + group_y);
++                    const int cell_x = x + grid * group_x, cell_y = y + grid * group_y;
++                    if (wall_word & 1) {
++                        const int sequence = int((wall_word >> 8) & 0xff);
++                        const int def = barricade_def(int((wall_word >> 20) & 0x3f), sequence);
++                        if (def != -5 && sequence - 1 != 62) {
++                            if (def == 0) g04.op(cell_x, cell_y, 0, 3);
++                            else place(cell_x, cell_y, def, 0, true);
++                        }
++                    } else if (floor_word & 2) {
++                        g04.op(cell_x, cell_y, 0, 3);
++                        g2c.op(cell_x, cell_y, 0, 3);
++                    } else {
++                        g04.op(cell_x, cell_y, 0, 3);
++                        g2c.op(cell_x, cell_y, 0x100, 3);
++                    }
++                }
++            if (sub.bord_type == 0 || sub.bord_type == 1) return true;
++        }
++        return false;
++    }
++    void act5_barricades() {
++        for (const auto& sub : data.subs) {
++            if (sub.type != 12 || !sub.map) continue;
++            const auto& groups = sub.map->groups();
++            const int count = int(groups.size());
++            if (count == 0) continue;
++            const int start = sub.bord_type == 0 ? seed(count) : 0;
++            for (int i = 0; i < count; ++i)
++                if (barricade_group(sub, groups[std::size_t((start + i) % count)]) && sub.bord_type == 0) break;
++        }
++    }
++    // FUN_0067e240 (the Frigid Highlands): three barricades (915..922) become
++    // their Barricade Prison (+16): 90 random even cells, then every cell from
++    // a rolled start.
++    void act5_prisons() {
++        if (level.rect.level != level_ids::kFrigidHighlands) return;
++        int made = 0;
++        auto swap = [&](int x, int y) {
++            const int def = (g2c.get(x, y) & 0x200) ? int(g04.get(x, y)) : 0;
++            if (def < 915 || def > 922) return;
++            place(x, y, def + 16, -1, false);
++            ++made;
++        };
++        for (int tries = 0; tries < 90 && made < 3; ++tries) {
++            const int x = seed(cells_wide / 2) * 2;
++            const int y = seed(cells_high / 2) * 2;
++            swap(x, y);
++        }
++        const int start_x = cells_wide / 2 > 0 ? seed(cells_wide / 2) : 0;
++        const int start_y = cells_high / 2 > 0 ? seed(cells_high / 2) : 0;
++        for (int y = 0; y < cells_high && made < 3; ++y)
++            for (int x = 0; x < cells_wide && made < 3; ++x) swap((x + start_x * 2) % cells_wide, (y + start_y * 2) % cells_high);
++        if (made < 3) note("drlg: the Frigid Highlands found fewer than three barricades for the prisons");
++    }
++    // FUN_0067e160 (0x6f2100): the levels' lists, each def (tall / wide)
++    // `count` times anywhere; the hell portals and waypoints must fit.
++    void act5_fills() {
++        struct Fill { int level, tall, wide, file, count; bool must; };
++        static constexpr std::array<Fill, 15> kFills = { { { 111, 955, 956, 0, 1, true }, { 112, 955, 956, 0, 1, true }, { 117, 955, 956, 1, 1, true },
++                                                           { 112, 953, 953, -1, 1, true }, { 117, 954, 954, -1, 1, true }, { 111, 944, 947, -1, 1, false },
++                                                           { 111, 942, 945, -1, 4, false }, { 111, 943, 946, -1, 4, false }, { 112, 941, 941, -1, 1, false },
++                                                           { 112, 939, 939, -1, 1, false }, { 112, 940, 940, -1, 5, false }, { 117, 948, 948, -1, 4, false },
++                                                           { 117, 949, 949, -1, 4, false }, { 117, 950, 950, -1, 4, false }, { 117, 951, 951, -1, 3, false } } };
++        const bool tall = level.rect.width < level.rect.height;
++        for (const auto& fill : kFills) {
++            if (fill.level != level.rect.level) continue;
++            bool placed_one = true;
++            for (int i = 0; i < fill.count; ++i) placed_one = anywhere(tall ? fill.tall : fill.wide, fill.file, 0, 0xf);
++            if (!placed_one && fill.must)
++                note("drlg: act 5 must-place def " + std::to_string(tall ? fill.tall : fill.wide) + " found no room (game.exe stops)");
++        }
++    }
++    void lay_barricade() {
++        act5_borders();
++        act5_ravine();
++        act5_exits();
++        act5_caves();
++        act5_frigid_link();
++        act5_barricades();
++        act5_prisons();
++        act5_fills();
 +    }
      void fills() {
          auto any = [&](int def) { anywhere(def, -1, 0, 0xf); };
          switch (level.rect.level) {
-@@ -1294,13 +1372,17 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
+@@ -1294,13 +1602,20 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
      const bool wild = id >= level_ids::kBloodMoor && id <= level_ids::kTamoeHighland;
      const bool desert = gen.is_desert(), act3 = id >= level_ids::kSpiderForest && id <= level_ids::kTravincal;
      const bool act4 = gen.is_mesa() || gen.is_chaos();
 -    if (!wild && !desert && !act3 && !act4 && id != level_ids::kBurialGrounds && id != level_ids::kMooMooFarm) gen.note("drlg: outdoor level " + std::to_string(id) + " not implemented");
 +    const bool act5_siege = id == level_ids::kBloodyFoothills;
-+    if (!wild && !desert && !act3 && !act4 && !act5_siege && id != level_ids::kBurialGrounds && id != level_ids::kMooMooFarm) gen.note("drlg: outdoor level " + std::to_string(id) + " not implemented");
++    const bool act5_barricade = gen.is_barricade();
++    if (!wild && !desert && !act3 && !act4 && !act5_siege && !act5_barricade && id != level_ids::kBurialGrounds && id != level_ids::kMooMooFarm) gen.note("drlg: outdoor level " + std::to_string(id) + " not implemented");
      gen.neighbours();
      gen.outline();
      if (act3) {                                                                           // FUN_0067f450: no borders
          gen.contacts();
          if (gen.is_jungle()) gen.lay_jungle();
          gen.lay_kurast();
-+    } else if (act5_siege) {
-+        gen.contacts();
++    } else if (act5_siege) {                                                              // FUN_0067e600: the Bloody Foothills, its strips alone
 +        gen.lay_siege();
++    } else if (act5_barricade) {                                                          // FUN_0067e600
++        gen.contacts();
++        gen.lay_barricade();
      } else if (act4) {                                                                    // FUN_0067e890: the sanctuary has no borders
          gen.contacts();
          if (gen.is_chaos()) gen.lay_chaos();
-@@ -1362,7 +1444,7 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
+@@ -1362,7 +1677,7 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
                  if (!preset) { gen.note("drlg: LvlPrest def " + std::to_string(def) + " missing"); continue; }
                  (void)gen.seed(preset->files);                   // FUN_00666ed0: rolled, then replaced
                  const int file = int((flags >> 16) & 0xf);
@@ -8274,7 +8733,7 @@ index 34d8183..6eb404e 100644
                  const bool rolled = map && (preset->scan || preset->pops);
                  std::vector<Unit> units;
 diff --git a/components/drlg/outdoor_data.hpp b/components/drlg/outdoor_data.hpp
-index 3a3cea9..71937c5 100644
+index 3a3cea9..2b1974e 100644
 --- a/components/drlg/outdoor_data.hpp
 +++ b/components/drlg/outdoor_data.hpp
 @@ -44,18 +44,22 @@ struct OutdoorAssets {
@@ -8321,16 +8780,23 @@ index 3a3cea9..71937c5 100644
          preset.populate = to_int(prest.get(row, "Populate"));
          preset.logicals = to_int(prest.get(row, "Logicals"));
          preset.animate = to_int(prest.get(row, "Animate"));
-@@ -104,7 +108,7 @@ template <class Read> void load_outdoor_assets(OutdoorAssets& assets, Read&& rea
+@@ -98,13 +102,14 @@ template <class Read> void load_outdoor_assets(OutdoorAssets& assets, Read&& rea
+         sub_row.type = to_int(sub.get(row, "Type"), -1);
+         sub_row.check_all = to_int(sub.get(row, "CheckAll"));
+         sub_row.bord_type = to_int(sub.get(row, "BordType"));
++        sub_row.grid = std::max(1, to_int(sub.get(row, "GridSize"), 1));
+         sub_row.dt1_mask = std::uint32_t(std::stoul("0" + std::string(sub.get(row, "Dt1Mask"))));
+         for (int type = 0; type < 5; ++type) {
+             sub_row.prob[std::size_t(type)] = to_int(sub.get(row, "Prob" + std::to_string(type)));
              sub_row.trials[std::size_t(type)] = to_int(sub.get(row, "Trials" + std::to_string(type)));
              sub_row.max[std::size_t(type)] = to_int(sub.get(row, "Max" + std::to_string(type)));
          }
 -        if (sub_row.type >= 0 && sub_row.type <= 9) sub_row.map = ds1(sub.get(row, "File"));  // acts 1 and 2's rows
-+        if (sub_row.type >= 0 && sub_row.type <= 9) sub_row.map = lazy_ds1(sub.get(row, "File"));  // acts 1 and 2's rows
++        if (sub_row.type >= 0 && sub_row.type <= 12) sub_row.map = lazy_ds1(sub.get(row, "File"));  // acts 1, 2 and 5's rows
          assets.data.subs.push_back(sub_row);
      }
  }
-@@ -118,9 +122,11 @@ template <class Read> RoomDt1s load_room_dt1s(OutdoorAssets& assets, Read&& read
+@@ -118,9 +123,11 @@ template <class Read> RoomDt1s load_room_dt1s(OutdoorAssets& assets, Read&& read
          std::string path = R"(data\global\tiles\)", name;
          for (const char letter : rel) path.push_back(letter == '/' ? '\\' : letter);
          for (const char letter : rel.substr(rel.find_last_of("/\\") + 1)) name.push_back(char(std::tolower(static_cast<unsigned char>(letter))));
@@ -8343,7 +8809,7 @@ index 3a3cea9..71937c5 100644
      };
      for (std::size_t row = 0; row < assets.lvl_types.size(); ++row)
          if (to_int(assets.lvl_types.get(row, "Id"), -1) == type)
-@@ -204,7 +210,7 @@ inline OutdoorLevel outdoor_level(const d2d::txt::Table& levels, const std::vect
+@@ -204,7 +211,7 @@ inline OutdoorLevel outdoor_level(const d2d::txt::Table& levels, const std::vect
          return nullptr;
      };
      if (const auto* placement = placed(id)) level.rect = *placement;
@@ -8352,12 +8818,12 @@ index 3a3cea9..71937c5 100644
      const auto row = level_row(levels, id);
      if (!row) return level;
      level.sub_type = to_int(levels.get(*row, "SubType"), -1);
-@@ -222,7 +228,7 @@ inline OutdoorLevel outdoor_level(const d2d::txt::Table& levels, const std::vect
+@@ -222,7 +229,7 @@ inline OutdoorLevel outdoor_level(const d2d::txt::Table& levels, const std::vect
          for (int i = 0; i < 8; ++i)
              if (vis[std::size_t(i)] == 0 && warp[std::size_t(i)] == -1) { vis[std::size_t(i)] = other; return; }
      };
 -    for (const auto* chain : { &kAct1Outdoors, &kAct1Highlands, &kAct2Outdoors, &kAct2Canyon, &kAct4Outdoors, &kAct4Chaos })
-+    for (const auto* chain : { &kAct1Outdoors, &kAct1Highlands, &kAct2Outdoors, &kAct2Canyon, &kAct4Outdoors, &kAct4Chaos, &kAct5Outdoors })
++    for (const auto* chain : { &kAct1Outdoors, &kAct1Highlands, &kAct2Outdoors, &kAct2Canyon, &kAct4Outdoors, &kAct4Chaos, &kAct5Outdoors, &kAct5Tundra })
          for (const auto& record : *chain) {
              if (record.link < 0) continue;
              const int other = (*chain)[std::size_t(record.link)].level;
@@ -14112,7 +14578,7 @@ index 2287d6f..de9d9f9 100644
      // ticks, its aurastats (toblock dm56) on the player.
      // ponytail: the aura events (+0x84) and the passive part
 diff --git a/components/game/gamedata.cpp b/components/game/gamedata.cpp
-index 38ac389..c455e53 100644
+index 38ac389..17d4f7c 100644
 --- a/components/game/gamedata.cpp
 +++ b/components/game/gamedata.cpp
 @@ -82,11 +82,17 @@ CofAnim player_cof(const d2d::mpq::Stack& mpqs, const std::vector<d2d::compcode:
@@ -14373,7 +14839,15 @@ index 38ac389..c455e53 100644
      auto& assets = *builder.act1;
      const auto row = d2d::drlg::level_row(assets.levels, id);
      if (!row) return nullptr;
-@@ -1191,13 +1274,20 @@ std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int
+@@ -1093,6 +1176,7 @@ std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBui
+         if (num(builder.levels.get(row_index, "Id")) != id) continue;
+         auto text = [&](std::string column) { return builder.levels.get(row_index, column); };
+         level->layer = num(text("Layer"));
++        level->pal = d2d::drlg::to_int(text("Pal"), -1);
+         level->light = level_light(text("Intensity"), text("Red"), text("Green"), text("Blue"));
+         level->rain = text("Rain") == "1";
+         level->teleport = d2d::drlg::to_int(text("Teleport"), 1);
+@@ -1191,13 +1275,20 @@ std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int
  void GameData::want_level(int id) const {
      if (!builder || !builder->act1 || id == town.id || levels.contains(id) || builder->jobs.contains(id)
          || !std::ranges::contains(kBuiltLevels, id)) return;
@@ -14395,7 +14869,7 @@ index 38ac389..c455e53 100644
              install_level(*this, job->first, finish_job(job->second, job->first));
              job = builder->jobs.erase(job);
          } else ++job;
-@@ -1207,6 +1297,7 @@ const Level* GameData::level(int id) const {
+@@ -1207,6 +1298,7 @@ const Level* GameData::level(int id) const {
      if (id == town.id) return &town;
      if (const auto found = levels.find(id); found != levels.end()) return found->second.get();
      want_level(id);
@@ -14403,7 +14877,7 @@ index 38ac389..c455e53 100644
      const auto job = builder ? builder->jobs.find(id) : decltype(builder->jobs.end()){};
      if (!builder || job == builder->jobs.end()) return nullptr;
      auto level = finish_job(job->second, id);                    // built now, or waited for
-@@ -1219,6 +1310,15 @@ const Level* GameData::level(int id) const {
+@@ -1219,6 +1311,15 @@ const Level* GameData::level(int id) const {
  // it, and where its warps lead.
  void want_nearby(const GameData& game_data, const Level& level) {
      const auto& layout = game_data.layout_of(level.id);
@@ -14420,7 +14894,7 @@ index 38ac389..c455e53 100644
      if (placement != layout.end())
          for (const auto& other_placement : layout)
 diff --git a/components/game/gamedata.hpp b/components/game/gamedata.hpp
-index d1a0c24..8649b27 100644
+index d1a0c24..396cb93 100644
 --- a/components/game/gamedata.hpp
 +++ b/components/game/gamedata.hpp
 @@ -111,6 +111,7 @@ struct Npc {
@@ -14431,7 +14905,15 @@ index d1a0c24..8649b27 100644
      std::uint8_t cycle = 0xff;           // its CycleAnim0..7: loops in that mode, else holds the last frame
      std::uint32_t walls = 0;             // footprint subtiles a tile blocks too, row-major (stamp_footprints)
      int hc_idx = -1;                     // MonStats hcIdx (NPC menu table key)
-@@ -188,8 +189,39 @@ struct Level {
+@@ -165,6 +166,7 @@ struct Level {
+     int type = 1;                                      // its LevelType (AutoMap.txt rules)
+     int world_x = 0, world_y = 0;                      // act tiles of its (0, 0): where it sits in the act
+     int layer = 0;                                     // Levels.txt Layer: levels on one share an automap
++    int pal = -1;                                      // Levels.txt Pal (0..4: ACT1..ACT5 palette; -1: act_of(id))
+     int song = 0, ambience = 0;                        // SoundEnviron Song / Day Ambience (Sounds.txt)
+     int night_ambience = 0, day_event = 0, night_event = 0, event_delay = 0;   // its Night Ambience, Day / Night Event, Event Delay (sound ticks)
+     int light = -1;                                    // Levels.txt Intensity when it has its own light (caves: 0), -1 the day's
+@@ -188,8 +190,39 @@ struct Level {
      // flags 2 / 0x40 / 0x80 as FUN_0064c790 stamps them: 0x10, 0x01, 0x04).
      // `stamp`: what collision took of it (set_level_tiles): the tile as it
      // was when the room it lies in came up, none if that was before its own.
@@ -14473,7 +14955,7 @@ index d1a0c24..8649b27 100644
      // Shared tiles re-picked after the room they lie in came up: that grid's
      // cell loses the old tile's flags and takes the new one's (FUN_0064c860).
      struct Patch { int x, y; const d2d::dt1::Tile* old_tile; const d2d::dt1::Tile* tile; };
-@@ -337,7 +369,7 @@ struct Level {
+@@ -337,7 +370,7 @@ struct Level {
      std::size_t laid_up = 0;                           // and how many of them were up (their spawn areas merged)
      // The walk grid as the tiles alone make it (finish_level, before any
      // footprint): what room_objects' collision starts from.
@@ -14482,7 +14964,7 @@ index d1a0c24..8649b27 100644
      // How many of `npcs` the level has before any room populates (off-room
      // units, Tristram Cain): a new game cuts `npcs` back to these.
      std::size_t npc_base = 0;
-@@ -351,13 +383,19 @@ struct Level {
+@@ -351,13 +384,19 @@ struct Level {
  // standalone server loads no graphics beyond the levels' tiles.
  // A Level's DT1s carry pixels only when GameData::tile_pixels (the client).
  struct GameData {
@@ -14503,7 +14985,7 @@ index d1a0c24..8649b27 100644
          int           action = -1;
          std::uint32_t cof_speed = 0, cof_frames = 0, directions = 0;
          // One frame's length: 25 ticks/s, speed/256 frames a tick.
-@@ -380,7 +418,7 @@ struct GameData {
+@@ -380,7 +419,7 @@ struct GameData {
      const AnimTiming& composite_timing(int d2s_class, int mode, const std::array<std::uint8_t, 32>& gfx) const;   // tints ignored
      // data\global\animdata.d2 by COF name: the game's rate source (COFs of
      // walk/run modes store 0), frames per direction and the event frame.
@@ -14512,7 +14994,7 @@ index d1a0c24..8649b27 100644
      std::unordered_map<std::string, AnimInfo> anim_data;
      using Appearance = std::array<std::uint8_t, 32>;   // the save's 16 layer graphics, then their 16 tints
      std::vector<d2d::compcode::Entry> comp;         // appearance byte -> component
-@@ -405,6 +443,9 @@ struct GameData {
+@@ -405,6 +444,9 @@ struct GameData {
      // (overlay1..4) and once as it starts (castoverlay); the colour worn
      // items of itemtype take (itemtrans).
      struct StateInfo {
@@ -14522,7 +15004,7 @@ index d1a0c24..8649b27 100644
          int pri = 0, shift = -1, item_colour = -1;
          std::string item_type;
          std::array<const OverlayInfo*, 4> over{};
-@@ -422,7 +463,7 @@ struct GameData {
+@@ -422,7 +464,7 @@ struct GameData {
      [[nodiscard]] Appearance look_of(const std::vector<d2d::d2s::Item>& items, std::span<const std::string_view> active_states = {}) const {
          std::vector<d2d::compcode::Worn> worn;
          for (const auto& item : items)
@@ -14531,7 +15013,7 @@ index d1a0c24..8649b27 100644
                  int colour = item_colours.of(item.quality, item.unique_id, item.set_id, item.prefix, item.suffix, item.affixes, item.class_affix,
                                          item.socketed && !item.socketed_items.empty() ? item.socketed_items[0].code : std::string{});
                  if (const auto piece = item_pieces.find(item.code); piece != item_pieces.end() && item_types)
-@@ -452,16 +493,24 @@ struct GameData {
+@@ -452,16 +494,24 @@ struct GameData {
      // Decode the levels' tile pixels (the client draws them); a headless
      // server keeps only the tiles' headers and walk flags.
      bool tile_pixels = false;
@@ -14557,7 +15039,7 @@ index d1a0c24..8649b27 100644
      // String keys for item names, indexed the way the save's IDs are (see
      // item_lines): uniques/sets by row without separators, magic affixes by
      // raw row, rare names by raw row, runewords by RunewordN rank.
-@@ -481,7 +530,6 @@ struct GameData {
+@@ -481,7 +531,6 @@ struct GameData {
          int spell_desc = 0, spell_calc = 0, spell_stat = -1;
      };
      std::unordered_map<std::string, ItemDesc> item_desc;
@@ -14565,7 +15047,7 @@ index d1a0c24..8649b27 100644
      // ItemStatCost.txt description columns, by stat ID, and what the skill
      // descfuncs need: skill name keys by skill ID, CharStats strings by class.
      struct StatDesc {
-@@ -581,6 +629,7 @@ struct GameData {
+@@ -581,6 +630,7 @@ struct GameData {
      std::vector<d2d::drlg::Placed> act2_layout;        // act 2's (its own act tiles: the acts overlap)
      d2d::drlg::Act3Layout act3_layout;                 // act 3's, and its jungle's cells
      std::vector<d2d::drlg::Placed> act4_layout;        // act 4's
@@ -14573,7 +15055,7 @@ index d1a0c24..8649b27 100644
      // The layout level `id`'s act placed it in (empty for acts not laid out).
      [[nodiscard]] const std::vector<d2d::drlg::Placed>& layout_of(int id) const {
          static const std::vector<d2d::drlg::Placed> kNone;
-@@ -589,6 +638,7 @@ struct GameData {
+@@ -589,6 +639,7 @@ struct GameData {
              case 1: return act2_layout;
              case 2: return act3_layout.levels;
              case 3: return act4_layout;
@@ -14581,7 +15063,7 @@ index d1a0c24..8649b27 100644
              default: return kNone;
          }
      }
-@@ -616,9 +666,17 @@ struct GameData {
+@@ -616,9 +667,17 @@ struct GameData {
      struct MonSound {
          std::array<int, 2> attack{}, weapon{}, att_del{}, wea_del{}, att_prb{ 100, 100 };
          int hit = 0, death = 0, hit_del = 0, death_del = 0;
@@ -14599,7 +15081,7 @@ index d1a0c24..8649b27 100644
      fs::path data_dir;                                  // the MPQs' folder
      // CharStats WalkVelocity / RunVelocity by d2s class. Running adds
      // run*100/walk - 100 to velocitypercent (FUN_00620e80): +50%.
-@@ -635,27 +693,29 @@ struct GameData {
+@@ -635,27 +694,29 @@ struct GameData {
      // (FUN_0064b860), ToHit (rolls the attack rating), CollideKill (spent on
      // its first hit; else flies through), Pierce (may fly on, stat 328 %),
      // pSrvHitFunc (+0x0e, table 0x73c840) and its sHitPar1 (+0x4c).
@@ -14634,16 +15116,17 @@ index d1a0c24..8649b27 100644
      Npc town_portal;                                       // object 59 (TP): a town portal's look and light
      std::unordered_map<std::string, std::string> thrown;   // a throwing weapon's code: its Missiles.txt row (weapons.txt missiletype)
      std::vector<std::size_t> mon_bin;                  // game.exe's MonStats unit ids -> rows (no Expansion row)
-@@ -799,16 +859,17 @@ struct GameData::LevelBuilder {
+@@ -799,16 +860,18 @@ struct GameData::LevelBuilder {
  // The levels d2d builds so far: Act 1's (the town is GameData::town),
  // Act 2's, Kurast Docks (75: Meshif's boat lands there), the jungle
  // (76-78), Kurast up to Travincal (79-83) and its dungeons (84-102),
 -// and Act 4 (103-108).
-+// and Act 4 (103-108), plus experimental Act 5 entry (109-110).
++// and Act 4 (103-108), plus Act 5 (109-132).
  constexpr std::array kBuiltLevels{ 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
                                      56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83,
 -                                    84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108 };
-+                                    84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110 };
++                                    84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110,
++                                    111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132 };
  
  // A composite's COF and timing (the World's part of a composite).
  struct CofAnim { d2d::cof::Cof cof; GameData::AnimTiming timing; std::string path; bool ok = false; };
@@ -14654,7 +15137,7 @@ index d1a0c24..8649b27 100644
  CofAnim npc_cof(const d2d::mpq::Stack& mpqs, const Npc& npc, std::string_view mode);
  
  std::vector<std::string> split_variants(std::string_view text);
-@@ -942,7 +1003,7 @@ void finish_level(Level& level);
+@@ -942,7 +1005,7 @@ void finish_level(Level& level);
  [[nodiscard]] inline bool in_town(const Level* level) { return level && d2d::rules::level_ids::is_town(level->id); }
  // A town's spawn spots from its DS1 specials: Level::start, portal_spot.
  void find_spawn_spots(Level& level);
@@ -17549,6 +18032,37 @@ index a1ccbba..b882061 100644
          if (!(output.flags & kSock)) {
              if (output.qty && stackable) item.quantity = std::min(output.qty, base->second.max_stack);
          } else if (output.qty && item.sockets == 0 && !item.socketed) {
+diff --git a/components/rules/level_ids.hpp b/components/rules/level_ids.hpp
+index 273b4ae..53c6045 100644
+--- a/components/rules/level_ids.hpp
++++ b/components/rules/level_ids.hpp
+@@ -102,7 +102,26 @@ inline constexpr int kChaosSanctuary = 108;
+ inline constexpr int kBloodyFoothills = 110;
+ inline constexpr int kFrigidHighlands = 111;
+ inline constexpr int kArreatPlateau = 112;
++inline constexpr int kCrystallinePassage = 113;
++inline constexpr int kFrozenRiver = 114;
++inline constexpr int kGlacialTrail = 115;
++inline constexpr int kDrifterCavern = 116;
+ inline constexpr int kFrozenTundra = 117;
++inline constexpr int kAncientsWay = 118;
++inline constexpr int kIcyCellar = 119;
++inline constexpr int kArreatSummit = 120;
++inline constexpr int kNihlathaksTemple = 121;
++inline constexpr int kHallsOfAnguish = 122;
++inline constexpr int kHallsOfPain = 123;
++inline constexpr int kHallsOfVaught = 124;
++inline constexpr int kAbaddon = 125;
++inline constexpr int kPitOfAcheron = 126;
++inline constexpr int kInfernalPit = 127;
++inline constexpr int kWorldstoneKeepLevel1 = 128;
++inline constexpr int kWorldstoneKeepLevel2 = 129;
++inline constexpr int kWorldstoneKeepLevel3 = 130;
++inline constexpr int kThroneOfDestruction = 131;
++inline constexpr int kWorldstoneChamber = 132;
+ inline constexpr int kMatronsDen = 133;
+ 
+ }  // namespace d2d::rules::level_ids
 diff --git a/components/rules/light.hpp b/components/rules/light.hpp
 index af53d25..80afdd0 100644
 --- a/components/rules/light.hpp
