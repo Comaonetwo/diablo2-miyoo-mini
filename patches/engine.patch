@@ -10070,7 +10070,7 @@ index 7036af4..6bc997d 100644
 +
  }  // namespace d2d::font
 diff --git a/components/game/ai.cpp b/components/game/ai.cpp
-index 64c4d3c..b0695fc 100644
+index 64c4d3c..f5c261f 100644
 --- a/components/game/ai.cpp
 +++ b/components/game/ai.cpp
 @@ -1,6 +1,7 @@
@@ -10156,11 +10156,13 @@ index 64c4d3c..b0695fc 100644
          for (auto& foe : foes)
              if (foe.of && foe.of->id == monster.set_id) { if (foe.alive) found = { &foe, nearby(foe) }; break; }
      } else if (monster.set_kind == 3) {                             // Confuse's: as a random alignment, the primary only
-@@ -538,7 +545,7 @@ bool think(const GameData& game_data, const Level& level, Monster& monster, std:
+@@ -537,8 +544,8 @@ bool think(const GameData& game_data, const Level& level, Monster& monster, std:
+     auto& unit = monster.unit;
      const auto& type_info = game_data.monsters.types[std::size_t(monster.type)];
      const auto& per_difficulty = type_info.diff[std::size_t(monster.difficulty)];
-     const bool andariel = type_info.ai_name == "Andariel", nest = type_info.ai_name == "FoulCrowNest" || type_info.ai_name == "GargoyleTrap";
+-    const bool andariel = type_info.ai_name == "Andariel", nest = type_info.ai_name == "FoulCrowNest" || type_info.ai_name == "GargoyleTrap";
 -    const bool cursed = monster.special == 10 || monster.special == 11;   // the curse thinks run whatever its own
++    const bool andariel = type_info.ai_name == "Andariel", nest = type_info.ai_name == "FoulCrowNest" || type_info.ai_name == "Sarcophagus";
 +    bool cursed = monster.special == 10 || monster.special == 11 || monster.special == 12;   // the curse thinks run whatever its own
      if (!andariel && !cursed && !d2d::rules::traced_ai(type_info.ai_name)) return false;
      auto idle = [&](int frames) {                                  // FUN_005de080
@@ -10173,7 +10175,16 @@ index 64c4d3c..b0695fc 100644
      monster.aware = target != nullptr;
      // Search type 0 with a think (Coldworm's, MonAI 66): no target looked for,
      // the think runs anyway; it reads none, so any live foe stands in.
-@@ -968,6 +976,7 @@ bool think(const GameData& game_data, const Level& level, Monster& monster, std:
+@@ -721,6 +729,8 @@ bool think(const GameData& game_data, const Level& level, Monster& monster, std:
+     if (nest && monster.ai_state == 0) monster.ai_state = frame;
+     input.frame = frame; input.state2 = &monster.ai_state2;
+     input.spot_free = !level.unit_blocked(unit.x + float(type_info.spawn_x) / 5, unit.y + float(type_info.spawn_y) / 5);
++    if (type_info.ai_name == "Sarcophagus")
++        input.spot_free &= !crowd.at(unit.x + float(type_info.spawn_x) / 5, unit.y + float(type_info.spawn_y) / 5, &unit);
+     input.home_dist = d2d::rules::ai_distance(subtile(monster.home_x) - x, subtile(monster.home_y) - y);
+     input.off_x = target_x - x; input.off_y = target_y - y;
+     int pace = 0;
+@@ -968,6 +978,7 @@ bool think(const GameData& game_data, const Level& level, Monster& monster, std:
          unit.dir = direction16(dx, dy);
          set_mode(game_data, monster, mode, now_ms);
          monster.skill = skill; monster.struck = false; monster.wandering = false; monster.seq_done = 0; monster.seq_once = false;
@@ -10181,7 +10192,7 @@ index 64c4d3c..b0695fc 100644
          monster.skill_frame = 0; monster.skill_x = target_x; monster.skill_y = target_y; monster.at_point = false;
          attack_starts(game_data, monster, mode, rng);
      };
-@@ -994,7 +1003,12 @@ bool think(const GameData& game_data, const Level& level, Monster& monster, std:
+@@ -994,7 +1005,12 @@ bool think(const GameData& game_data, const Level& level, Monster& monster, std:
      } else if (cursed) {
          input.swings = !type_info.interact && game_data.npc_timing(monster.npc, "A1").directions > 0;
          input.runs = has_run; input.afraid = monster.afraid;
@@ -10195,7 +10206,7 @@ index 64c4d3c..b0695fc 100644
      } else if (monster.other) {
          int word = 0;                                              // the SandMaggot's command 14 +0x18 (never set)
          input.in_s4 = monster.mode == "S4"; input.cast_word = &word;
-@@ -1072,15 +1086,12 @@ bool think(const GameData& game_data, const Level& level, Monster& monster, std:
+@@ -1072,15 +1088,12 @@ bool think(const GameData& game_data, const Level& level, Monster& monster, std:
          case MonAct::move_to: walk_to(act.x - x, act.y - y, false); return true;   // FUN_005de490: to the point
          case MonAct::gone: monster.gone = true; return true;       // FUN_005ddfc0: Mephisto's hydras at their end
          case MonAct::spawn:                                        // Coldworm's (FUN_005f9cf0); 2: the vile mother's lay
@@ -10217,7 +10228,7 @@ index 64c4d3c..b0695fc 100644
                  return true;
              }
              if (act.n == 0) { set_mode(game_data, monster, "S1", now_ms); return true; }   // FUN_005de440: mode 8 where she stands
-@@ -1262,6 +1273,8 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1262,6 +1275,8 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
                      std::uint32_t now_ms, float elapsed, const Crowd& crowd, std::vector<Missile>& missiles, std::span<Monster> pack,
                      std::vector<Monster>* born, AreaSeen* seen, const OpenDoor* open_door) {
      auto& unit = monster.unit;
@@ -10226,7 +10237,7 @@ index 64c4d3c..b0695fc 100644
      // Its foe: the one its last think's mode or move was set against
      // (FUN_005ddf90 / FUN_005dead0 / FUN_005deb60 put the target in the mode
      // ctx, FUN_005a7c20 on the path, +0x58): an attack's hit, a shot's aim
-@@ -1338,7 +1351,7 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1338,7 +1353,7 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
              stats.a1_min = d2d::rules::skill_phys(game_data.skills, *run_skill, {}, lvl, false) >> 8;
              stats.a1_max = std::max(d2d::rules::skill_phys(game_data.skills, *run_skill, {}, lvl, true) >> 8, stats.a1_min);
              for (auto& element : stats.elements) element.mode = "";
@@ -10235,7 +10246,7 @@ index 64c4d3c..b0695fc 100644
          };
          if (monster.diab_run == 1) {
              monster.seq_frame = std::min(frames, par[2]);
-@@ -1425,18 +1438,8 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1425,18 +1440,8 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
                  const int lvl = d2d::rules::monster_skill_level(1, monster.difficulty);
                  // At its point instead when its mode was set there (the wisps' dance).
                  const float aim_x = monster.at_point ? (float(monster.skill_x) + 0.5f) / 5 - unit.x : dx, aim_y = monster.at_point ? (float(monster.skill_y) + 0.5f) / 5 - unit.y : dy;
@@ -10256,7 +10267,26 @@ index 64c4d3c..b0695fc 100644
                  missiles.push_back(x);
                  // Multishot (FUN_005a3610, the missile hook): two more, aimed a
                  // subtile to either side.
-@@ -1468,7 +1471,8 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1459,6 +1464,18 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+                 const int first = base.size() > stem.size() ? std::atoi(base.c_str() + stem.size()) : 1;
+                 andariel_missile(game_data, monster, stem + std::to_string(first + type_info.trans_lvl), dx, dy, now_ms, missiles, skill_level(game_data, monster, monster.skill));
+                 monster.seq_once = true;
++            } else if (const auto* cast = seq ? game_data.skills.get(monster.skill) : nullptr;
++                       cast && cast->srvdofunc == d2d::rules::ServerDoFunction::kDesertTurret) {
++                if (monster.seq_once) continue;
++                monster.seq_once = true;
++                const int lvl = skill_level(game_data, monster, monster.skill);
++                const int count = std::clamp(d2d::rules::eval_calc(game_data.skills, cast->calc[0], {}, monster.skill, lvl), 0, 16);
++                const float length = std::max(dist, 0.01f);
++                for (int i = 0; i < count; ++i) {
++                    const float offset = float(2 * i + 1 - count) / 5;
++                    andariel_missile(game_data, monster, cast->srvmissilea, dx - dy / length * offset,
++                                     dy + dx / length * offset, now_ms, missiles, lvl, cast);
++                }
+             } else if (skill("GargoyleTrap")) {                               // srvdofunc 93 (FUN_005cc050): srvmissilea shafire3 square on at its target
+                 const auto [from_x, from_y, off_x, off_y] = d2d::rules::gargoyle_shot(subtile(unit.x), subtile(unit.y), subtile(foe.x), subtile(foe.y));
+                 const std::size_t had = missiles.size();
+@@ -1468,7 +1485,8 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
                      launched.x = (float(from_x) + 0.5f) / 5; launched.y = (float(from_y) + 0.5f) / 5;
                      launched.to = { launched.x + float(off_x) / 5, launched.y + float(off_y) / 5 };
                  }
@@ -10266,7 +10296,7 @@ index 64c4d3c..b0695fc 100644
                  // ponytail: the young's flags (0x4020000) and the skill's
                  // state on them (Skills +0xe6) unread; a normal monster.
                  if (const auto young = game_data.monsters.by_id.find(type_info.spawn); born && young != game_data.monsters.by_id.end()) {
-@@ -1607,7 +1611,7 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1607,7 +1625,7 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
                      for (auto& element : stats.elements) element = {};
                      const auto added = d2d::rules::row_damage(cast->etype, cast->emin, cast->emax, cast->emin_lev, cast->emax_lev, cast->hitshift, cast->elen, cast->elen_lev, lvl);
                      if (added.etype >= 0) stats.elements[0] = { added.etype, 100, added.elo >> 8, added.ehi >> 8, added.elen, "A1" };
@@ -10275,7 +10305,7 @@ index 64c4d3c..b0695fc 100644
                  } else if (cast->srvdofunc == ServerDoFunction::kFingerMageSpider || cast->srvdofunc == ServerDoFunction::kDoomKnightMissile
                             || cast->srvdofunc == ServerDoFunction::kGuidedMissile) {
                      // FUN_005ccfa0 / FUN_005cdfb0 / do 10: one srvmissilea at the target;
-@@ -1623,12 +1627,13 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1623,12 +1641,13 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
                      // (1, 1) first, the other three only once it stood; each on its spot
                      // exactly (FUN_005b3130 / FUN_005b31b0 at radius -1), none where it won't fit.
                      const int foe_room = room_at(level, foe.x, foe.y);
@@ -10290,7 +10320,7 @@ index 64c4d3c..b0695fc 100644
                              born->push_back(std::move(bone));
                          }
                  } else if (cast->srvdofunc == ServerDoFunction::kDiabWall) {
-@@ -1750,7 +1755,7 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1750,7 +1769,7 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
                  }
                  for (int* damage : { &stats.a1_min, &stats.a1_max }) *damage = std::max(*damage * (100 + monster.dmg_pct + monster.aura_dmg) / 100, 0);
                  stats.to_hit += stats.to_hit * monster.aura_th / 100;
@@ -10299,7 +10329,7 @@ index 64c4d3c..b0695fc 100644
                  // MonFrenzy's strike (do 109, FUN_005cdf10): a hit puts on its state
                  // (FUN_005d8c70) for ln12 frames, one more charge up to its level.
                  if (struck_with && struck_with->srvdofunc == d2d::rules::ServerDoFunction::kMonFrenzy && taken.hit) {
-@@ -1759,7 +1764,8 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1759,7 +1778,8 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
                      monster.frenzy.level = std::min(monster.frenzy.level + 1, lvl);
                      monster.frenzy.until = now_ms + std::uint32_t(std::max(d2d::rules::eval_calc(game_data.skills, struck_with->auralen, {}, monster.skill, lvl), 1)) * 40;
                  }
@@ -10309,7 +10339,7 @@ index 64c4d3c..b0695fc 100644
                  if (taken.hit && smite && (struck_with->result_flags & 8)) foe.knocked_from = std::pair{ unit.x, unit.y };
                  if (taken.hit && smite) foe.stun_ticks = std::max(foe.stun_ticks, d2d::rules::eval_calc(game_data.skills, struck_with->calc[1], {}, monster.skill, skill_level(game_data, monster, monster.skill)));
                  if (taken.hit && monster.mana_hi > 0) foe.mana_burn += rng.range(monster.mana_lo, monster.mana_hi);   // Mana Burn
-@@ -1779,11 +1785,22 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1779,11 +1799,22 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
                              near_foe.cursed = { 66, curse_level };
                  }
                  foe.melee_by.push_back(&monster);
@@ -10335,7 +10365,7 @@ index 64c4d3c..b0695fc 100644
              }
          }
          if (monster.leaping) {                                          // Leap's flight (do 77, FUN_005d9f70): along the sequence to its landing
-@@ -1794,6 +1811,8 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1794,6 +1825,8 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
          }
          if (now_ms < monster.mode_until) return false;
          if (monster.leaping) { monster.leaping = false; unit.x = monster.leap_to_x; unit.y = monster.leap_to_y; }
@@ -10344,7 +10374,7 @@ index 64c4d3c..b0695fc 100644
          set_mode(game_data, monster, "NU", now_ms);
          monster.skill = -1;
          monster.next_act = now_ms + std::uint32_t(type_info.diff[std::size_t(monster.difficulty)].aidel) * 40;
-@@ -1809,13 +1828,34 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1809,13 +1842,34 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
      // AI Idle (MonAI row 1: the cow, chickens, rats, birds, the doors and
      // barricades; search type 0, no target looked for): FUN_005b0cd0 stands
      // 200 frames when it's in a room (FUN_00620bb0), and that's all.
@@ -10380,7 +10410,7 @@ index 64c4d3c..b0695fc 100644
      // An AI not traced finds its foe as the traced ones do (search_target),
      // at its thinks: when next_act is due and no chase is under way (a chase
      // runs as think()'s does, move_frame). With none it thinks again aidel
-@@ -1878,6 +1918,12 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1878,6 +1932,12 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
                  return false;
              }
          }
@@ -10393,7 +10423,7 @@ index 64c4d3c..b0695fc 100644
          if (monster.mode != "WL") {                                // sets off at a think (FUN_005a7c20), else aidel on
              if (now_ms < monster.next_act) return false;
              monster.budget = 0x14;
-@@ -1893,7 +1939,7 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
+@@ -1893,7 +1953,7 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
      }
      monster.aware = false;
      if (!unit.walking) {
@@ -10402,7 +10432,7 @@ index 64c4d3c..b0695fc 100644
          const float angle = float(rng(360)) * 3.14159265f / 180, radius = float(rng(300)) / 100;
          unit.goal_x = monster.home_x + std::cos(angle) * radius;
          unit.goal_y = monster.home_y + std::sin(angle) * radius;
-@@ -2057,12 +2103,17 @@ int soak(Monster& monster, int physical, int damage) {
+@@ -2057,12 +2117,17 @@ int soak(Monster& monster, int physical, int damage) {
      return damage - absorbed;
  }
  
@@ -10423,7 +10453,7 @@ index 64c4d3c..b0695fc 100644
      return !monster.alive();
  }
  
-@@ -2085,7 +2136,7 @@ bool follow_path(const Level& level, UnitState& unit, float step, const Crowd& c
+@@ -2085,7 +2150,7 @@ bool follow_path(const Level& level, UnitState& unit, float step, const Crowd& c
  }
  
  void block_anim(const GameData& game_data, Monster& monster, std::uint32_t now_ms) {
@@ -17671,7 +17701,7 @@ index 21e252e..91308de 100644
              d2d::log::info("The Seven Tombs: Tyrael's portal");
          } else if (heard.take_staff) {
 diff --git a/components/game/world_quests_act4.cpp b/components/game/world_quests_act4.cpp
-index f0df332..e371083 100644
+index f0df332..cf158e2 100644
 --- a/components/game/world_quests_act4.cpp
 +++ b/components/game/world_quests_act4.cpp
 @@ -212,7 +212,7 @@ auto World::act4_update(std::uint32_t now_ms) -> void {
@@ -17692,7 +17722,7 @@ index f0df332..e371083 100644
          const Npc* forge = nullptr;
          if (river)
              if (const auto found = std::ranges::find(river->npcs, d2d::rules::operate_fn::kHellforge, &Npc::operate_fn); found != river->npcs.end()) forge = &*found;
-@@ -345,11 +345,15 @@ auto World::act4_operate(int npc_index, std::uint32_t now_ms) -> bool {
+@@ -345,11 +345,16 @@ auto World::act4_operate(int npc_index, std::uint32_t now_ms) -> bool {
          }
          // Tyrael's portal (OperateFn 73, FUN_005b5880): LoD, Terror's End done or
          // in this game: word 0x1c bits 0 and 13, then to Harrogath (109).
@@ -17706,6 +17736,7 @@ index f0df332..e371083 100644
 +            for (const auto& act_levels : game_data->waypoint_levels)
 +                if (const auto found = std::ranges::find(act_levels, d2d::rules::level_ids::kHarrogath, &GameData::WaypointLevel::level); found != act_levels.end())
 +                    set_waypoint(found->waypoint);
++            open_act(d2d::rules::level_ids::act_of(harrogath->id));
 +            arrive(harrogath, harrogath->start.first, harrogath->start.second, "Tyrael's portal");
              return true;
          }
@@ -18713,7 +18744,7 @@ index af53d25..80afdd0 100644
  
  }  // namespace d2d::rules
 diff --git a/components/rules/monsters.hpp b/components/rules/monsters.hpp
-index bab9092..ff54f58 100644
+index bab9092..ec1a993 100644
 --- a/components/rules/monsters.hpp
 +++ b/components/rules/monsters.hpp
 @@ -264,6 +264,7 @@ bool room_spot(SpawnRoom& room, Fits&& fits, Near&& near_entrance, int& spot_x,
@@ -18724,6 +18755,45 @@ index bab9092..ff54f58 100644
      int to_hit2 = 0, to_hit_s1 = 0;            // A2TH's, S1TH's: the hit's mode's (FUN_005a4f50 flags 0x10 / 0x20)
      struct El { int type = -1, pct = 0, min = 0, max = 0, dur = 0; std::string_view mode; };
      std::array<El, 3> elements{};
+@@ -1170,8 +1171,8 @@ inline int monster_skill_level(int sk_lvl, int difficulty) {
+ }
+ 
+ inline bool traced_ai(std::string_view ai_name) {
+-    static constexpr std::array<std::string_view, 67> kTraced{ "Skeleton", "Zombie", "Bighead", "BloodHawk", "Brute", "Wraith", "Goatman",
+-                                                               "CorruptRogue", "QuillRat", "CorruptArcher", "CorruptLancer", "SkeletonBow", "Fallen", "FallenShaman", "FoulCrowNest",
++    static constexpr std::array<std::string_view, 69> kTraced{ "Skeleton", "Zombie", "Bighead", "BloodHawk", "Brute", "Wraith", "Goatman",
++                                                               "CorruptRogue", "QuillRat", "CorruptArcher", "CorruptLancer", "SkeletonBow", "Fallen", "FallenShaman", "FoulCrowNest", "Sarcophagus", "DesertTurret",
+                                                                "BloodRaven", "SkeletonMage", "GargoyleTrap", "Arach", "Vampire", "Fetish", "Griswold", "Smith",
+                                                                "Duriel", "Swarm", "PinHead", "Mummy", "SandLeaper", "ClawViper", "PantherWoman", "PantherJavelin",
+                                                                "Scarab", "BatDemon", "Baboon", "SandRaider", "GreaterMummy", "SandMaggot", "Summoner", "Vulture",
+@@ -1398,6 +1399,27 @@ Think mon_think(std::string_view ai_name, const ThinkIn& input, Rng& rng, Away&&
+         }
+         return { MonAct::idle, int(rng.next() % 10) + 20 };
+     }
++    if (ai_name == "Sarcophagus") {
++        if (input.dist > 25) return { MonAct::idle, 25 };
++        if (input.skill[0] && *input.state2 <= aip[2] && input.spot_free
++            && input.frame - *input.state >= std::max(aip[0], 1)) {
++            *input.state = input.frame;
++            ++*input.state2;
++            return { MonAct::skill, 0 };
++        }
++        return { MonAct::idle, 20 + roll() % 10 };
++    }
++    if (ai_name == "DesertTurret") {
++        if (!input.skill[0] || input.dist > aip[3]) {
++            *input.state2 = 0;
++            return { MonAct::idle, 15 };
++        }
++        if (input.frame < *input.state) return { MonAct::idle, *input.state - input.frame };
++        const bool end_burst = ++*input.state2 > aip[1];
++        *input.state = input.frame + std::max(aip[end_burst ? 2 : 0], 1);
++        if (end_burst) *input.state2 = 0;
++        return { MonAct::skill, 0 };
++    }
+     // BloodRaven (59, FUN_005e6320; init FUN_005e6300 clears the flag):
+     // past 45 stands 5; 50 or more from home (her command 10, set at her
+     // first think) she heads back until within 5 (the flag: *command);
 diff --git a/components/rules/montypes.hpp b/components/rules/montypes.hpp
 index c721e23..ffaa756 100644
 --- a/components/rules/montypes.hpp
@@ -20034,10 +20104,18 @@ index af0a6ed..4689724 100644
                                                            "", "trapfirebolt", "", "" };
  // The trap a chest's event 4 springs (FUN_005817a0, 35 frames after it
 diff --git a/components/rules/skills.hpp b/components/rules/skills.hpp
-index 68ea001..1872edf 100644
+index 68ea001..1ef0d94 100644
 --- a/components/rules/skills.hpp
 +++ b/components/rules/skills.hpp
-@@ -382,6 +382,9 @@ enum class ServerDoFunction : int {
+@@ -352,6 +352,7 @@ enum class ServerDoFunction : int {
+     kDiabWall = 102,               // FUN_005cd1c0: calc1 diabwallmakers round the target's side
+     kDiabRun = 103,                // FUN_005cd380: the run at the target, a hit on contact
+     kDiabPrison = 104,             // FUN_005cd5d0: a bone prison round the unit
++    kDesertTurret = 105,           // stationary missile volley
+     kRegurgitatorEat = 108,        // FUN_005cdc10: a corpse eaten, life back
+     kMonFrenzy = 109,              // FUN_005cdf10: a strike (FUN_005cddd0), the frenzy state on
+     kMonCurseCast = 112,           // FUN_005ce2b0: one of five curses (0x6e3228) on rand(5)
+@@ -382,6 +383,9 @@ enum class ServerDoFunction : int {
  // records at [0x744304]+0xb98; offsets in docs/research/re/skills.md).
  struct Skill {
      int id = -1;
@@ -20047,7 +20125,7 @@ index 68ea001..1872edf 100644
      std::string name, cls, desc;           // skill, charclass ("ama".. or ""), skilldesc
      ServerStartFunction srvstfunc = ServerStartFunction::kNone;   // srvstfunc: the server start function
      ServerDoFunction srvdofunc = ServerDoFunction::kNone;         // srvdofunc: the server do function
-@@ -392,6 +395,7 @@ struct Skill {
+@@ -392,6 +396,7 @@ struct Skill {
      bool progressive = false;              // flags +4 bit 2: a charge-up
      Calc delay;                            // +0x190: frames before it may be used again
      bool leftskill = false, passive = false, aura = false, use_attack_rate = false, in_town = false;
@@ -20055,7 +20133,7 @@ index 68ea001..1872edf 100644
      bool decquant = false;                 // decquant: a shot spends one ammo (FUN_0056f7f0 -> FUN_0056c3f0)
      bool attack_no_mana = false;
      int reqlevel = 1, maxlvl = 20;
-@@ -407,6 +411,7 @@ struct Skill {
+@@ -407,6 +412,7 @@ struct Skill {
      int perdelay = 0;                      // an aura's pulse, ticks
      Calc perdelay_calc;                    // perdelay as a calc (Blade Shield's par3: a periodic skill's pace)
      std::string summon, pettype;           // +0xbc the MonStats row it raises, +0xbe its pet group
@@ -20063,7 +20141,7 @@ index 68ea001..1872edf 100644
      Calc petmax;                           // +0xc0: how many of the group at once
      bool target_corpse = false;            // TargetCorpse: raised from a corpse
      std::array<std::string, 5> sumskill;   // +0xc4: the pet's skills
-@@ -584,6 +589,8 @@ struct AttackLine {
+@@ -584,6 +590,8 @@ struct AttackLine {
      bool damage = false;
      int min = 0, max = 0, damage_colour = 0;
      int attack_rating = 0, ar_colour = 0;
@@ -20072,7 +20150,7 @@ index 68ea001..1872edf 100644
  };
  inline AttackLine attack_line(const SkillTables& skill_tables, const Skill& skill, const CalcEnv& env, int lvl,
                                const Fighter& fighter, int mastery_tohit) {
-@@ -591,22 +598,26 @@ inline AttackLine attack_line(const SkillTables& skill_tables, const Skill& skil
+@@ -591,22 +599,26 @@ inline AttackLine attack_line(const SkillTables& skill_tables, const Skill& skil
      line.skill = skill.id;
      constexpr int kElemColour[5] = { 1, 9, 3, 2, 3 };    // Fighter::elem order: fire, lightning, cold, poison, magic
      const auto calc_of = [&](const Calc& calc) { return calc.empty() ? 0 : eval_calc(skill_tables, calc, env, skill.id, lvl); };
@@ -20102,7 +20180,7 @@ index 68ea001..1872edf 100644
          line.damage = true;
          if (skill.srcdam_raw != 0) {
              weapon(0, 0);
-@@ -617,10 +628,12 @@ inline AttackLine attack_line(const SkillTables& skill_tables, const Skill& skil
+@@ -617,10 +629,12 @@ inline AttackLine attack_line(const SkillTables& skill_tables, const Skill& skil
      if (line.damage) {
          line.min += skill_phys(skill_tables, skill, env, lvl, false) >> 8;
          line.max += skill_phys(skill_tables, skill, env, lvl, true) >> 8;
@@ -20118,7 +20196,7 @@ index 68ea001..1872edf 100644
          const int pct = fighter.ar_pct - (skill.descatt == 2 ? 0 : mastery_tohit) + skill_tohit(skill_tables, skill, env, lvl);
          line.attack_rating = int(std::int64_t(fighter.ar_base) * pct / 100 + fighter.ar_base);
      }
-@@ -688,7 +701,9 @@ struct PassiveStat { int stat = -1, value = 0; std::string itype; };
+@@ -688,7 +702,9 @@ struct PassiveStat { int stat = -1, value = 0; std::string itype; };
  inline std::vector<PassiveStat> passive_stats(const SkillTables& skill_tables, const CalcEnv& env) {
      std::vector<PassiveStat> out;
      for (const auto& skill : skill_tables.rows) {
@@ -20129,7 +20207,7 @@ index 68ea001..1872edf 100644
          const int lvl = env.level(skill.id);
          if (lvl < 1) continue;
          for (std::size_t k = 0; k < 5 && skill.passive_stat[k] >= 0; ++k)
-@@ -779,9 +794,8 @@ inline int whirlwind_gap(int attack_frames) {
+@@ -779,9 +795,8 @@ inline int whirlwind_gap(int attack_frames) {
  //   Param1 + Param2 x (level - 1), at 0x5d3834);
  // 4 (Fists of Fire, Claws of Thunder, Blades of Ice, FUN_005d3970): the
  //   skill's elemental damage (FUN_0056e0c0).
@@ -20141,7 +20219,7 @@ index 68ea001..1872edf 100644
  inline ChargeBonus charge_bonus(const SkillTables& skill_tables, const Skill& skill, const CalcEnv& env, int lvl, int charges) {
      ChargeBonus bonus;
      if (lvl < 1 || charges < 1) return bonus;
-@@ -794,11 +808,14 @@ inline ChargeBonus charge_bonus(const SkillTables& skill_tables, const Skill& sk
+@@ -794,11 +809,14 @@ inline ChargeBonus charge_bonus(const SkillTables& skill_tables, const Skill& sk
              bonus.mana_steal = charges >= 2 ? steal : 0;
              break;
          }

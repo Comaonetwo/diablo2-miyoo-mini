@@ -111,7 +111,8 @@ int main(int argc, char** argv) try {
         CHECK(!w.level->dt1s.empty());
         CHECK(d2d::rules::quest::bit(w.character.header.quests[0], 0x1c, 0));
         CHECK(d2d::rules::quest::bit(w.character.header.quests[0], 0x1c, 13));
-        CHECK(w.character.header.waypoint(0, 30)); // Harrogath WP
+        CHECK(w.character.header.waypoint(0, 30));
+        CHECK(w.character.header.progression == 4); // Harrogath WP
         std::printf("PASS seed=%u Tyrael portal -> Harrogath (%dx%d, start=%.1f,%.1f, npcs=%zu, dt1s=%zu)\n",
                     seed, w.level->ds1.width(), w.level->ds1.height(), w.player.x, w.player.y,
                     w.level->npcs.size(), w.level->dt1s.size());
@@ -267,6 +268,7 @@ int main(int argc, char** argv) try {
         loaded.items = d2d::d2s::parse_items(bytes, *d->item_tables);
         loaded.character_class = loaded.header.cls;
         CHECK(loaded.header.active_act() == 4);
+        CHECK(loaded.header.progression == 4);
         CHECK(loaded.header.waypoint(0, 30));
         CHECK(d2d::rules::quest::bit(loaded.header.quests[0], 0x1c, 0));
 

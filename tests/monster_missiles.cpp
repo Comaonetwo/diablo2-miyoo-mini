@@ -16,9 +16,44 @@ static void check_poison(const GameData& d,const Missile& shot){
   for(int n=0;n<100;++n){auto hit=d2d::rules::monster_blow(defender,15,d2d::rules::Motion::standing,shot.src,true,rng,true);if(!hit.hit)continue;++hits;CHECK(hit.poison>=d2d::rules::resisted(damage.elo,resistance)&&hit.poison<=d2d::rules::resisted(damage.ehi,resistance));CHECK(hit.poison_ticks==d2d::rules::resisted(damage.elen,defender.plr));}CHECK(hits>0);
  }
 }
+static void check_stationary_actors(const GameData& data, Level& level) {
+    constexpr float origin_x = 20.f, origin_y = 20.f;
+    d2d::rules::Rng rng{11};
+    Crowd crowd;
+    for (const char* name : {"sarcophagus", "firetower", "turret1", "turret2", "turret3"}) {
+        const int type = data.monsters.row(name);
+        CHECK(type >= 0);
+        auto actor = make_monster(data, type, origin_x, origin_y, rng, 0);
+        Foe player;
+        player.x = origin_x + 2;
+        player.y = origin_y;
+        std::vector<Missile> shots;
+        std::vector<Monster> born;
+        for (unsigned tick = 1; tick <= 310 && shots.empty() && born.empty(); ++tick) {
+            monster_update(data, level, actor, {&player, 1}, rng, tick * 40, .04f, crowd, shots, {}, &born);
+            CHECK(actor.unit.x == origin_x && actor.unit.y == origin_y && !actor.unit.walking);
+        }
+        if (std::string_view(name) == "sarcophagus") {
+            CHECK(shots.empty() && born.size() == 1);
+            CHECK(born.front().type == data.monsters.row("mummy1"));
+            CHECK(!level.unit_blocked(born.front().unit.x, born.front().unit.y));
+        } else {
+            CHECK(born.empty() && !shots.empty());
+            const auto& expected = data.missiles.at("desertfireball");
+            for (const auto& shot : shots) {
+                CHECK(shot.info == &expected);
+                CHECK(shot.velocity_x > 0);
+            }
+            CHECK(shots.size() == 3);
+        }
+        std::printf("PASS stationary actor %s: %zu spawns, %zu projectiles\n", name, born.size(), shots.size());
+    }
+}
+
 int main(int argc,char**argv)try{
  if(argc<2)return 0;setenv("D2D_SERIAL_LOADING","1",1);auto data=load_game_data(argv[1],std::filesystem::path(argv[1])/"LODPatch_114d.exe",3,false);CHECK(data);auto& d=*data;d2d::rules::Rng rng{3};
  Level a;a.id=37;a.ds1=d2d::ds1::Map(64,64,0,1);a.walk.resize(320*320);Crowd crowd;int poison_shots=0,other_shots=0;
+ check_stationary_actors(d,a);
  for(std::size_t type=0;type<d.monsters.types.size();++type){const auto& info=d.monsters.types[type];if(d.mon_npc[type].hc_idx>=410)continue;
   for(int diff=0;diff<3;++diff)for(auto pair:{std::pair{info.miss_a1,"A1"},std::pair{info.miss_a2,"A2"},std::pair{info.miss_c,"SC"},std::pair{info.miss_s1,"S1"}}){
    const auto it=d.missiles.find(pair.first);if(it==d.missiles.end()||!it->second.skill.empty())continue;
