@@ -7,6 +7,7 @@
 #include <vector>
 
 namespace d2mini {
+inline bool g_dual_core_scanout=true;
 // Device access is opt-in: constructing this object is the only place that
 // opens the console framebuffer and physical keys. No SD/OS configuration writes.
 class Platform {

@@ -72,6 +72,8 @@ struct Platform::Impl {
     std::uint64_t frames = 0;
     std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     bool smooth = true;
+    bool async_failed = false;
+    FrameFormat format{};
     std::unique_ptr<AsyncPresenter> presenter;
     void log_frame_stats() {
         if (++frames % 125 != 0) return;
@@ -127,12 +129,8 @@ Platform::Platform() : impl_(std::make_unique<Impl>()) {
     catch (...) { munmap(map, p.f.smem_len); throw; }
     p.mapping = static_cast<std::uint8_t*>(map);
     const auto channel = [](fb_bitfield c) { return Channel{c.offset, c.length}; };
-    const FrameFormat format{p.v.xres, p.v.yres, p.f.line_length, p.v.bits_per_pixel,
-                             channel(p.v.red), channel(p.v.green), channel(p.v.blue), channel(p.v.transp)};
-    p.presenter = std::make_unique<AsyncPresenter>(
-        [mapping = p.mapping + p.offset, size = p.size, format, &smooth = p.smooth](std::span<const std::uint8_t> rgba, unsigned w, unsigned h) {
-            convert_frame(rgba, w, h, {mapping, size}, format, true, smooth);
-        });
+    p.format = {p.v.xres, p.v.yres, p.f.line_length, p.v.bits_per_pixel,
+                channel(p.v.red), channel(p.v.green), channel(p.v.blue), channel(p.v.transp)};
     p.input = open("/dev/input/event0", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (p.input < 0) throw std::runtime_error("Cannot open physical keys");
     p.reconcile();
@@ -170,20 +168,48 @@ bool Platform::exiting() const { return held(KEY_ESC) && held(KEY_RIGHTCTRL); }
 void Platform::present(std::span<const std::uint8_t> rgba, unsigned width, unsigned height) {
     if (!width || !height || rgba.size() != std::uint64_t(width) * height * 4) throw std::runtime_error("Invalid source framebuffer");
     auto& p = *impl_;
-    p.presenter->flush();
-    p.smooth = g_smooth_frame;
-    p.presenter->submit_copy(rgba, width, height);
+    if (p.presenter) {
+        try {
+            p.presenter->flush();
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "Dual-core scanout disabled: %s\n", error.what());
+            p.async_failed = true;
+            p.presenter.reset();
+        }
+    }
+    convert_frame(rgba, width, height, {p.mapping + p.offset, p.size}, p.format, true, g_smooth_frame);
     p.log_frame_stats();
 }
 
 void Platform::present_swap(std::vector<std::uint8_t>& rgba, unsigned width, unsigned height) {
-    if (!width || !height || rgba.size() != std::uint64_t(width) * height * 4) throw std::runtime_error("Invalid source framebuffer");
     auto& p = *impl_;
-    if (p.smooth != g_smooth_frame) {
-        p.presenter->flush();
-        p.smooth = g_smooth_frame;
+    if (!g_dual_core_scanout || p.async_failed) {
+        p.presenter.reset();
+        present(rgba, width, height);
+        return;
     }
-    p.presenter->submit_swap(rgba, width, height);
+    if (!width || !height || rgba.size() != std::uint64_t(width) * height * 4) throw std::runtime_error("Invalid source framebuffer");
+    try {
+        if (!p.presenter) {
+            p.smooth = g_smooth_frame;
+            p.presenter = std::make_unique<AsyncPresenter>(
+                [&p](std::span<const std::uint8_t> frame, unsigned w, unsigned h) {
+                    convert_frame(frame, w, h, {p.mapping + p.offset, p.size}, p.format, true, p.smooth);
+                }, rgba.size());
+            std::puts("Dual-core scanout enabled");
+        }
+        if (p.smooth != g_smooth_frame) {
+            p.presenter->flush();
+            p.smooth = g_smooth_frame;
+        }
+        p.presenter->submit_swap(rgba, width, height);
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "Dual-core scanout disabled: %s\n", error.what());
+        p.presenter.reset();
+        p.async_failed = true;
+        present(rgba, width, height);
+        return;
+    }
     p.log_frame_stats();
 }
 }
