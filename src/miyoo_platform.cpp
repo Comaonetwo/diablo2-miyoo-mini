@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "miyoo_platform.hpp"
+#include "async_present.hpp"
 #include "fb_convert.hpp"
 #include "crash_trace.hpp"
 #if defined(__arm__) && defined(__linux__)
@@ -70,7 +71,21 @@ struct Platform::Impl {
     bool resync = false;
     std::uint64_t frames = 0;
     std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+    bool smooth = true;
+    std::unique_ptr<AsyncPresenter> presenter;
+    void log_frame_stats() {
+        if (++frames % 125 != 0) return;
+        rusage usage{}; getrusage(RUSAGE_SELF, &usage);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+        std::printf("miyoo frames=%llu elapsed_ms=%lld peak_rss_kib=%ld\n", (unsigned long long)frames, (long long)ms, usage.ru_maxrss);
+        std::ifstream status("/proc/self/status"); std::string line;
+        while (std::getline(status, line))
+            if (line.starts_with("VmPeak:") || line.starts_with("VmHWM:") || line.starts_with("VmRSS:") || line.starts_with("VmSize:")) std::puts(line.c_str());
+        std::fflush(stdout);
+    }
     ~Impl() {
+        // Drain and join the scanout worker before restoring and unmapping /dev/fb0.
+        presenter.reset();
         rusage usage{}; getrusage(RUSAGE_SELF, &usage);
         std::fprintf(stdout, "miyoo_exit peak_rss_kib=%ld\n", usage.ru_maxrss);
         if (mapping) { std::copy(original.begin(), original.end(), mapping + offset); munmap(mapping, f.smem_len); }
@@ -111,6 +126,13 @@ Platform::Platform() : impl_(std::make_unique<Impl>()) {
     try { p.original.assign(static_cast<std::uint8_t*>(map) + p.offset, static_cast<std::uint8_t*>(map) + p.offset + p.size); }
     catch (...) { munmap(map, p.f.smem_len); throw; }
     p.mapping = static_cast<std::uint8_t*>(map);
+    const auto channel = [](fb_bitfield c) { return Channel{c.offset, c.length}; };
+    const FrameFormat format{p.v.xres, p.v.yres, p.f.line_length, p.v.bits_per_pixel,
+                             channel(p.v.red), channel(p.v.green), channel(p.v.blue), channel(p.v.transp)};
+    p.presenter = std::make_unique<AsyncPresenter>(
+        [mapping = p.mapping + p.offset, size = p.size, format, &smooth = p.smooth](std::span<const std::uint8_t> rgba, unsigned w, unsigned h) {
+            convert_frame(rgba, w, h, {mapping, size}, format, true, smooth);
+        });
     p.input = open("/dev/input/event0", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (p.input < 0) throw std::runtime_error("Cannot open physical keys");
     p.reconcile();
@@ -148,19 +170,20 @@ bool Platform::exiting() const { return held(KEY_ESC) && held(KEY_RIGHTCTRL); }
 void Platform::present(std::span<const std::uint8_t> rgba, unsigned width, unsigned height) {
     if (!width || !height || rgba.size() != std::uint64_t(width) * height * 4) throw std::runtime_error("Invalid source framebuffer");
     auto& p = *impl_;
-    const auto channel = [](fb_bitfield c) { return Channel{c.offset, c.length}; };
-    convert_frame(rgba, width, height, {p.mapping + p.offset, p.size},
-        {p.v.xres, p.v.yres, p.f.line_length, p.v.bits_per_pixel,
-         channel(p.v.red), channel(p.v.green), channel(p.v.blue), channel(p.v.transp)},true,g_smooth_frame);
-    if (++p.frames % 125 == 0) {
-        rusage usage{}; getrusage(RUSAGE_SELF, &usage);
-        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - p.started).count();
-        std::printf("miyoo frames=%llu elapsed_ms=%lld peak_rss_kib=%ld\n", (unsigned long long)p.frames, (long long)ms, usage.ru_maxrss);
-        std::ifstream status("/proc/self/status"); std::string line;
-        while (std::getline(status, line))
-            if (line.starts_with("VmPeak:") || line.starts_with("VmHWM:") || line.starts_with("VmRSS:") || line.starts_with("VmSize:")) std::puts(line.c_str());
-        std::fflush(stdout);
-    }
+    p.presenter->flush();
+    p.smooth = g_smooth_frame;
+    p.presenter->submit_copy(rgba, width, height);
+    p.log_frame_stats();
+}
 
+void Platform::present_swap(std::vector<std::uint8_t>& rgba, unsigned width, unsigned height) {
+    if (!width || !height || rgba.size() != std::uint64_t(width) * height * 4) throw std::runtime_error("Invalid source framebuffer");
+    auto& p = *impl_;
+    if (p.smooth != g_smooth_frame) {
+        p.presenter->flush();
+        p.smooth = g_smooth_frame;
+    }
+    p.presenter->submit_swap(rgba, width, height);
+    p.log_frame_stats();
 }
 }

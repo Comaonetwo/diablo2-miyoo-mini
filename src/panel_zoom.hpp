@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 namespace d2mini {
 // Separable in-place expansion stages one row and one column (5 KiB),
 // instead of allocating up to 1.15 MiB for a second panel framebuffer.
@@ -93,6 +96,19 @@ inline void expand_rows(std::span<std::uint8_t> frame) {
   }
   for (int group = 0; group < output_width / 5; ++group) {
    auto* dest = output + group * 20;
+#if defined(__ARM_NEON)
+   if constexpr (source_group == 4) {
+    const uint8x16_t pixels = vld1q_u8(source);
+    std::memcpy(dest, source, 4);
+    vst1q_u8(dest + 4, pixels);
+   } else {
+    const uint8x8_t ab = vld1_u8(source);
+    const uint8x8_t bc = vld1_u8(source + 4);
+    std::memcpy(dest, source, 4);
+    vst1_u8(dest + 4, ab);
+    vst1_u8(dest + 12, bc);
+   }
+#else
    std::memcpy(dest, source, 4);
    if constexpr (source_group == 4) {
     std::memcpy(dest + 4, source, 16);
@@ -100,6 +116,7 @@ inline void expand_rows(std::span<std::uint8_t> frame) {
     std::memcpy(dest + 4, source, 8);
     std::memcpy(dest + 12, source + 4, 8);
    }
+#endif
    source += source_group * 4;
   }
   if (end == first + 2) std::memcpy(output + stride, output, output_width * 4);
