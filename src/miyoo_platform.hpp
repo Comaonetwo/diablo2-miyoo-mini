@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 namespace d2mini {
 // Device access is opt-in: constructing this object is the only place that
@@ -18,6 +19,8 @@ public:
     bool held(unsigned key) const;
     bool exiting() const;
     void present(std::span<const std::uint8_t> rgba, unsigned width, unsigned height);
+    // Zero-copy swap handoff onto the scanout worker thread (Core 2 on Miyoo).
+    void present_swap(std::vector<std::uint8_t>& rgba, unsigned width, unsigned height);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

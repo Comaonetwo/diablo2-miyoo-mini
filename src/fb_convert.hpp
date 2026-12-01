@@ -69,6 +69,13 @@ inline void convert_frame(std::span<const std::uint8_t> rgba, unsigned width, un
             };
             if(rotate)draw.template operator()<true>();else draw.template operator()<false>();return;
         }
+#if D2MINI_NEON_FILTER_AVAILABLE
+        if(frame_filter_detail::available()&&f.pitch%4==0&&reinterpret_cast<std::uintptr_t>(dest.data())%4==0){
+            if(rotate)frame_filter_detail::convert_nearest<true>(rgba.data(),dest.data(),f.pitch);
+            else frame_filter_detail::convert_nearest<false>(rgba.data(),dest.data(),f.pitch);
+            return;
+        }
+#endif
         const auto pixel=[](const std::uint8_t* src){std::uint32_t c;std::memcpy(&c,src,4);return 0xff000000u|(c&0xff00u)|((c&255u)<<16)|((c>>16)&255u);};
         const auto draw=[&]<bool Reverse>(){
             for(unsigned y=0;y<480;++y){const auto* src=rgba.data()+std::size_t((y/4)*5+y%4)*3200;auto* line=dest.data()+std::size_t(Reverse?479-y:y)*f.pitch;

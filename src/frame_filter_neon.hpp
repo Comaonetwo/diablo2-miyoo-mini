@@ -62,6 +62,31 @@ template<bool Reverse>
   }
  }
 }
+// Exact 5:4 nearest reduction (4 output pixels per 5 source pixels), 4 pixels
+// per NEON load/store with RGBA -> BGRA32 swizzle and optional 180-deg flip.
+template<bool Reverse>
+[[gnu::noinline]] void convert_nearest(const std::uint8_t* rgba,std::uint8_t* dest,unsigned pitch){
+ const auto alpha=vreinterpretq_u8_u32(vdupq_n_u32(0xff000000u));
+ const uint8x8_t swap_rb{2,1,0,3,6,5,4,7};
+ for(unsigned y=0;y<480;++y){
+  const auto* src=rgba+std::size_t((y/4)*5+y%4)*3200;
+  auto* line=dest+std::size_t(Reverse?479-y:y)*pitch;
+  for(unsigned group=0;group<160;++group,src+=20){
+   const uint8x16_t in=vld1q_u8(src);
+   const uint8x8_t lo=vtbl1_u8(vget_low_u8(in),swap_rb);
+   const uint8x8_t hi=vtbl1_u8(vget_high_u8(in),swap_rb);
+   uint8x16_t out=vorrq_u8(vcombine_u8(lo,hi),alpha);
+   const unsigned x=group*4;
+   if constexpr(Reverse){
+    const uint32x4_t u=vreinterpretq_u32_u8(out);
+    out=vreinterpretq_u8_u32(vcombine_u32(vrev64_u32(vget_high_u32(u)),vrev64_u32(vget_low_u32(u))));
+    vst1q_u8(line+(636-x)*4,out);
+   }else{
+    vst1q_u8(line+x*4,out);
+   }
+  }
+ }
+}
 }
 #else
 #define D2MINI_NEON_FILTER_AVAILABLE 0
