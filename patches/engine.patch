@@ -8924,7 +8924,7 @@ index 3a3cea9..2b1974e 100644
              if (record.link < 0) continue;
              const int other = (*chain)[std::size_t(record.link)].level;
 diff --git a/components/drlg/room_tiles.hpp b/components/drlg/room_tiles.hpp
-index 2628f67..d668d74 100644
+index 2628f67..52058c7 100644
 --- a/components/drlg/room_tiles.hpp
 +++ b/components/drlg/room_tiles.hpp
 @@ -37,16 +37,22 @@ struct WarpSlot { int id = -1; bool lit = false; int off_x = 0, off_y = 0, tiles
@@ -8953,7 +8953,104 @@ index 2628f67..d668d74 100644
  };
  // A room's area (FUN_0066ca50's entry): level-relative tiles, right /
  // bottom exclusive; id its flood label, skip (+0x20) where it began on a blank floor.
-@@ -338,7 +344,7 @@ inline std::vector<BuiltRoom> level_room_tiles(const std::vector<Outdoor::RoomSe
+@@ -167,13 +173,21 @@ inline constexpr int kMask[6][5] = { { -1, 0, 0, -1, 0 }, { 23, 0, 5, 21, 17 },
+ // last); a room without Logicals (FUN_0066ccb0) sets it back to 1 and is
+ // one area of id 1. Then FUN_0066d040 joins the room's areas to its near
+ // rooms' up already (index < own: the level's own), merge_areas below.
+-inline void merge_areas(std::vector<BuiltRoom>& rooms, std::size_t self, std::size_t own);
++struct LogicScratch {
++    std::vector<std::uint32_t> labels;
++    std::vector<char> walls, claimed;
++};
++inline void merge_areas(std::vector<BuiltRoom>& rooms, std::size_t self, std::size_t own,
++                        const std::vector<std::vector<std::size_t>>& near_all);
+ inline void logic_areas(std::vector<BuiltRoom>& rooms, std::size_t self, std::size_t own, const std::vector<std::size_t>& nearby,
+-                        const std::vector<std::uint32_t>& orients, const std::vector<std::uint32_t>& floors, std::uint32_t& next_label, bool merge = true) {
++                        const std::vector<std::vector<std::size_t>>& near_all,
++                        const std::vector<std::uint32_t>& orients, const std::vector<std::uint32_t>& floors,
++                        std::uint32_t& next_label, LogicScratch& scratch, bool merge = true) {
+     auto& room = rooms[self];
+     const int width = room.width + 1, height = room.height + 1;
+-    std::vector<std::uint32_t> labels(std::size_t(width * height));
+-    std::vector<char> walls(std::size_t(width * height));
++    const std::size_t cells = std::size_t(width * height);
++    auto& labels = scratch.labels; labels.assign(cells, 0);
++    auto& walls = scratch.walls; walls.assign(cells, 0);
+     auto blocks = [](const PlacedTile& tile) {                                                         // FUN_0066db20 flags
+         const bool hidden = (tile.word & 0x20000000u) || (tile.file && tile.index >= 0 && (tile.file->tiles[std::size_t(tile.index)].material & 4));
+         return tile.layer == 0 && tile.orient != 13 && tile.orient != 15 && ((tile.word >> 18) & 3) == 0 && !hidden;
+@@ -221,7 +235,7 @@ inline void logic_areas(std::vector<BuiltRoom>& rooms, std::size_t self, std::si
+             if ((floors[cell] & 0x1e0ff00u) == 0x1e00000u || (floors[cell] & 0x80000000u)) label |= 0x20000000u;
+             flood(flood, x, y, -1);
+         }
+-    std::vector<char> claimed(std::size_t(width * height));                                                  // FUN_0066ca50
++    auto& claimed = scratch.claimed; claimed.assign(cells, 0);                                                  // FUN_0066ca50
+     for (int y = 0; y < height; ++y)
+         for (int x = 0; x < width; ++x) {
+             if (claimed[std::size_t(y * width + x)]) continue;
+@@ -243,7 +257,7 @@ inline void logic_areas(std::vector<BuiltRoom>& rooms, std::size_t self, std::si
+             room.areas.insert(room.areas.begin(), area);
+         }
+     next_label = first_label + (count - first_label) + 1;                                                 // +0x1dc += labels made + 1
+-    if (merge) merge_areas(rooms, self, own);
++    if (merge) merge_areas(rooms, self, own, near_all);
+ }
+ 
+ // FUN_0066ceb0's record at cell (x, y) of an up room (on its rect, edges
+@@ -257,32 +271,34 @@ inline const Area* area_cell(const BuiltRoom& room, int x, int y) {
+ }
+ // FUN_0066c770: every area of `room` with id `from` takes `into`; if any did,
+ // so do its near rooms of the level (a room without Logicals has none).
+-inline void rename_areas(std::vector<BuiltRoom>& rooms, std::size_t room_index, std::size_t own, std::uint32_t from, std::uint32_t into) {
++inline void rename_areas(std::vector<BuiltRoom>& rooms, std::size_t room_index, std::size_t own,
++                         const std::vector<std::vector<std::size_t>>& near_all, std::uint32_t from, std::uint32_t into) {
+     auto& room = rooms[room_index];
+     if (!room.upper || room.areas.empty()) return;
+     bool renamed = false;
+     for (auto& area : room.areas)
+         if (area.id == from) { area.id = into; renamed = true; }
+     if (!renamed) return;
+-    for (const auto other : near_rooms(rooms, room_index, own))
+-        if (other != room_index && other < own) rename_areas(rooms, other, own, from, into);
++    for (const auto other : near_all[room_index])
++        if (other != room_index && other < own) rename_areas(rooms, other, own, near_all, from, into);
+ }
+ // FUN_0066d040: for each near room of the level up already and touching
+ // (FUN_0066b860 gap 1), each cell of this room's border (FUN_0066cf60, the
+ // top and bottom rows, then the left and right columns, edges included)
+ // that lies on that room too: two ids, both set, differing, alike in skip
+ // -> this room's id becomes the other's (rename_areas).
+-inline void merge_areas(std::vector<BuiltRoom>& rooms, std::size_t self, std::size_t own) {
++inline void merge_areas(std::vector<BuiltRoom>& rooms, std::size_t self, std::size_t own,
++                        const std::vector<std::vector<std::size_t>>& near_all) {
+     auto join = [&](std::size_t other, int x, int y) {
+         const auto& there = rooms[other];
+         if (x < there.x || y < there.y || x > there.x + there.width || y > there.y + there.height) return;
+         const Area* theirs = area_cell(there, x, y);
+         const Area* ours = area_cell(rooms[self], x, y);
+         if (!theirs || !ours || !theirs->id || !ours->id || theirs->id == ours->id || theirs->skip != ours->skip) return;
+-        rename_areas(rooms, self, own, ours->id, theirs->id);
++        rename_areas(rooms, self, own, near_all, ours->id, theirs->id);
+     };
+     const auto& room = rooms[self];
+-    for (const auto other : near_rooms(rooms, self, own)) {
++    for (const auto other : near_all[self]) {
+         const auto& there = rooms[other];
+         if (other == self || other >= own || !there.upper) continue;
+         const int gap_x = room.x < there.x ? there.x - room.width - room.x : room.x - there.width - there.x;
+@@ -322,6 +338,11 @@ inline std::vector<BuiltRoom> level_room_tiles(const std::vector<Outdoor::RoomSe
+         for (auto& share : room.shares) share.owner += int(own);
+         rooms.push_back(std::move(room));
+     }
++    // Precompute each own room's near list once, and reuse per-room scratch buffers.
++    std::vector<std::vector<std::size_t>> near_all(own);
++    for (std::size_t i = 0; i < own; ++i) near_all[i] = near_rooms(rooms, i, own);
++    std::vector<std::uint32_t> words_buf, orients_buf, logic_orients_buf, logic_floors_buf;
++    LogicScratch logic_scratch;
+     // Each room's tile seed and DT1s outlive its walk: a later room re-picking a shared tile rolls the owner's.
+     std::vector<d2d::rules::Rng> rngs(rooms.size());
+     std::vector<decltype(room_dt1_list(0u, dt1s))> lists(rooms.size());
+@@ -338,7 +359,7 @@ inline std::vector<BuiltRoom> level_room_tiles(const std::vector<Outdoor::RoomSe
              const auto found = data.presets.find(room.seed->def);
              if (found == data.presets.end()) { note("drlg: preset def " + std::to_string(room.seed->def) + " missing"); continue; }
              pre = &found->second;
@@ -8962,28 +9059,152 @@ index 2628f67..d668d74 100644
              if (!map) { note("drlg: preset " + std::to_string(room.seed->def) + " file not loaded"); continue; }
          }
          if (room.plain) {
+@@ -383,7 +404,7 @@ inline std::vector<BuiltRoom> level_room_tiles(const std::vector<Outdoor::RoomSe
+             }
+         }
+         const auto& list = lists[room_index] = room_dt1_list(room.plain ? room.plain->dt1_mask : pre->dt1_mask, dt1s);
+-        const auto nearby = near_rooms(rooms, room_index, own);
++        const auto& nearby = near_all[room_index];
+         // Reset by FUN_0066ee40; a plain room's init (grass, roads, stamps) rolls it on.
+         auto& rng = rngs[room_index] = room.plain ? room.plain->seed : d2d::rules::Rng{ room.seed->seed };
+         if (room.plain)
+@@ -590,8 +611,8 @@ inline std::vector<BuiltRoom> level_room_tiles(const std::vector<Outdoor::RoomSe
+         const int origin_x = room.x - room.seed->preset_x, origin_y = room.y - room.seed->preset_y;
+         const int slice_w = room.width + 1, slice_h = room.height + 1;
+         using Words = std::vector<std::uint32_t>;
+-        auto slice = [&](const d2d::ds1::Layer& source, bool orient) {
+-            Words words(std::size_t(slice_w * slice_h));
++        auto slice_into = [&](Words& words, const d2d::ds1::Layer& source, bool orient) {
++            words.assign(std::size_t(slice_w * slice_h), 0);
+             for (int y = 0; y < slice_h; ++y)
+                 for (int x = 0; x < slice_w; ++x) {
+                     const int source_x = origin_x + x, source_y = origin_y + y;
+@@ -599,7 +620,6 @@ inline std::vector<BuiltRoom> level_room_tiles(const std::vector<Outdoor::RoomSe
+                     const auto& tile = source.cells[std::size_t(source_y) * std::size_t(map->width()) + std::size_t(source_x)];
+                     words[std::size_t(y * slice_w + x)] = orient ? std::uint32_t(tile.wall_type) | tile.wall_zero << 8 : d2d::ds1::Map::word(tile);
+                 }
+-            return words;
+         };
+         auto edges = [&](Words& words, std::uint32_t value) {
+             for (int x = 0; x < slice_w; ++x) { words[std::size_t(x)] |= value; words[std::size_t((slice_h - 1) * slice_w + x)] |= value; }
+@@ -613,23 +633,29 @@ inline std::vector<BuiltRoom> level_room_tiles(const std::vector<Outdoor::RoomSe
+                 for (int x = 0; x < words_wide; ++x)
+                     word(words[std::size_t(y * slice_w + x)], orient ? int((*orient)[std::size_t(y * slice_w + x)] & 0xff) : 0, room.x + x, room.y + y, fill);
+         };
++        const bool need_logic = pre->logicals && (step < up_count || up_count >= own);
+         for (std::size_t layer_index = 0; layer_index < map->floors().size(); ++layer_index) {
+-            auto words = slice(map->floors()[layer_index], false);
+-            for (auto& tile_word : words) tile_word |= std::uint32_t(layer_index) << 18;   // FUN_0067c590
+-            edges(words, 0x84);
+-            walk(words, nullptr, layer_index == 0 && pre->fill_blanks);
++            slice_into(words_buf, map->floors()[layer_index], false);
++            for (auto& tile_word : words_buf) tile_word |= std::uint32_t(layer_index) << 18;   // FUN_0067c590
++            edges(words_buf, 0x84);
++            if (need_logic && layer_index == 0) logic_floors_buf = words_buf;
++            walk(words_buf, nullptr, layer_index == 0 && pre->fill_blanks);
+         }
++        if (need_logic && map->floors().empty()) logic_floors_buf.assign(std::size_t(slice_w * slice_h), 0);
++        if (need_logic && map->walls().empty()) logic_orients_buf.clear();
+         for (std::size_t layer_index = 0; layer_index < map->walls().size(); ++layer_index) {
+-            auto words = slice(map->walls()[layer_index], false);
+-            const auto orients = slice(map->walls()[layer_index], true);
+-            if (layer_index == 0) edges(words, 0x84);
+-            else for (auto& tile_word : words) tile_word |= std::uint32_t(layer_index) << 18;   // FUN_0067c590
+-            walk(words, &orients, false);
++            slice_into(words_buf, map->walls()[layer_index], false);
++            slice_into(orients_buf, map->walls()[layer_index], true);
++            if (layer_index == 0) {
++                edges(words_buf, 0x84);
++                if (need_logic) logic_orients_buf = orients_buf;
++            } else for (auto& tile_word : words_buf) tile_word |= std::uint32_t(layer_index) << 18;   // FUN_0067c590
++            walk(words_buf, &orients_buf, false);
+             // ponytail: the room's own cells, not game.exe's 8x8 cells of the whole DS1.
+             for (int y = 0; y < room.height; ++y)
+                 for (int x = 0; x < room.width; ++x) {
+-                    const auto tile_word = words[std::size_t(y * slice_w + x)];
+-                    const int orient = int(orients[std::size_t(y * slice_w + x)] & 0xff), style = int((tile_word >> 20) & 0x3f), seq = int((tile_word >> 8) & 0xff);
++                    const auto tile_word = words_buf[std::size_t(y * slice_w + x)];
++                    const int orient = int(orients_buf[std::size_t(y * slice_w + x)] & 0xff), style = int((tile_word >> 20) & 0x3f), seq = int((tile_word >> 8) & 0xff);
+                     if ((orient == 10 || orient == 11) && style < 8 && (seq == 0 || seq == 4 || (tile_word & 0x80000000u))) room.vis |= 0x10u << style;
+                     const int info = style == 30 ? seq : style == 31 ? seq + 5 : style == 32 ? 10 : style == 33 ? 11 : -1;   // the tile info's type
+                     if ((orient == 10 || orient == 11) && info == 11) room.starts.push_back({ room.x + x, room.y + y });
+@@ -637,37 +663,51 @@ inline std::vector<BuiltRoom> level_room_tiles(const std::vector<Outdoor::RoomSe
+                 }
+         }
+         if (!map->shadows().empty()) {
+-            auto words = slice(map->shadows()[0], false);
+-            edges(words, 0x84);
+-            walk(words, nullptr, false);
++            slice_into(words_buf, map->shadows()[0], false);
++            edges(words_buf, 0x84);
++            walk(words_buf, nullptr, false);
+         }
+         // FUN_0066d700 / FUN_0066d440 (DrlgAnim.cpp), an Animate preset: each
+         // tile of the walls, floors, shadow (as listed so far) whose DT1 says
+         // animated (+6 & 0x100) becomes its key's rarity-0 tile, and rarity
+         // 1..n-1 (the frames) follow it onto the list.
+-        if (pre->animate)
++        if (pre->animate) {
++            // Cache the last animated tile's frame sequence within the room:
++            // lava rooms repeat the same (orient, style, seq) across dozens of cells.
++            int cached_orient = -1, cached_style = -1, cached_seq = -1, cached_count = 0;
++            std::array<std::pair<const Dt1File*, int>, 40> cached_frames{};
+             for (const int layer : { 0, 1, 2 }) {
+                 const std::size_t listed = room.tiles.size();
+                 for (std::size_t i = 0; i < listed; ++i) {
+                     const auto tile = room.tiles[i];
+                     if (tile.layer != layer || !tile.file || tile.index < 0 || !(tile.file->tiles[std::size_t(tile.index)].material & 0x100)) continue;
+                     const std::uint32_t key = tile.word;
+-                    const auto frames = tile_candidates(list, tile.orient, key ? int((key >> 20) & 0x3f) : 0, key ? int((key >> 8) & 0xff) : 0);
+-                    auto frame = [&](int number) {
+-                        const auto found = std::ranges::find_if(frames, [&](const auto& candidate) { return candidate.first->tiles[std::size_t(candidate.second)].rarity == number; });
+-                        return found == frames.end() ? std::pair<const Dt1File*, int>{ nullptr, -1 } : *found;
+-                    };
+-                    std::tie(room.tiles[i].file, room.tiles[i].index) = frame(0);
+-                    for (int number = 1; number < int(frames.size()); ++number) {
+-                        const auto [file, index] = frame(number);
++                    const int style = key ? int((key >> 20) & 0x3f) : 0;
++                    const int seq = key ? int((key >> 8) & 0xff) : 0;
++                    if (tile.orient != cached_orient || style != cached_style || seq != cached_seq) {
++                        cached_orient = tile.orient; cached_style = style; cached_seq = seq;
++                        const auto frames = tile_candidates(list, tile.orient, style, seq);
++                        cached_count = int(frames.size());
++                        for (int n = 0; n < cached_count; ++n) cached_frames[std::size_t(n)] = { nullptr, -1 };
++                        for (const auto& candidate : frames) {
++                            const int r = candidate.first->tiles[std::size_t(candidate.second)].rarity;
++                            if (r >= 0 && r < cached_count && cached_frames[std::size_t(r)].first == nullptr)
++                                cached_frames[std::size_t(r)] = candidate;
++                        }
++                    }
++                    std::tie(room.tiles[i].file, room.tiles[i].index) = cached_count > 0 ? cached_frames[0] : std::pair<const Dt1File*, int>{ nullptr, -1 };
++                    if (cached_count > 1 && room.tiles.capacity() < room.tiles.size() + std::size_t(cached_count - 1))
++                        room.tiles.reserve(std::max(room.tiles.capacity() * 2, room.tiles.size() + std::size_t(cached_count - 1)));
++                    for (int number = 1; number < cached_count; ++number) {
++                        const auto [file, index] = cached_frames[std::size_t(number)];
+                         room.tiles.push_back({ layer, tile.x, tile.y, tile.orient, file, index, key });
+                     }
+                 }
+             }
+-        if (pre->logicals)
+-            logic_areas(rooms, room_index, own, nearby, map->walls().empty() ? Words{} : slice(map->walls()[0], true),
+-                        [&] { auto words = map->floors().empty() ? Words(std::size_t(slice_w * slice_h)) : slice(map->floors()[0], false); edges(words, 0x84); return words; }(), next_label, step < up_count);
+-        else
++        }
++        if (need_logic)
++            logic_areas(rooms, room_index, own, nearby, near_all, logic_orients_buf, logic_floors_buf, next_label, logic_scratch, step < up_count);
++        else if (!pre->logicals)
+             next_label = 1;                                // FUN_0066ccb0
+         room.room1_seed = rng.next();
+     }
 diff --git a/components/drlg/tile_pick.hpp b/components/drlg/tile_pick.hpp
-index 046bd9e..66210fe 100644
+index 046bd9e..75f8cb6 100644
 --- a/components/drlg/tile_pick.hpp
 +++ b/components/drlg/tile_pick.hpp
-@@ -20,9 +20,10 @@ struct Dt1Head { int orient = 0, style = 0, seq = 0, rarity = 0, material = 0; }
- struct Dt1File {
-     std::string name;                                   // lower-case file name
-     std::vector<Dt1Head> tiles;                         // file order
-+    std::string source_path;
- };
- template <class Bytes> Dt1File dt1_heads(std::string name, const Bytes& bytes) {
--    Dt1File file{ std::move(name), {} };
-+    Dt1File file{ std::move(name), {}, {} };
-     auto read_i32 = [&](std::size_t offset) { std::int32_t value = 0; if (offset + 4 <= bytes.size()) std::memcpy(&value, bytes.data() + offset, 4); return value; };
-     const int count = read_i32(0x10c), off = read_i32(0x110);
-     for (int i = 0; i < count; ++i) {
-@@ -60,8 +61,21 @@ inline std::vector<const Dt1File*> room_dt1_list(std::uint32_t mask, const RoomD
- // whose running rarity reaches rand(total) + 1.
- // The candidates for a key (FUN_00604ae0): up to 40, the room's DT1s in
- // list order, each one's tiles in reverse file order.
--inline std::vector<std::pair<const Dt1File*, int>> tile_candidates(const std::vector<const Dt1File*>& list, int orient, int style, int seq) {
--    std::vector<std::pair<const Dt1File*, int>> candidates;
+@@ -17,18 +17,102 @@ namespace d2d::drlg {
+ 
+ // A DT1's tile headers, what the pick reads (0x60-byte records from +0x110).
+ struct Dt1Head { int orient = 0, style = 0, seq = 0, rarity = 0, material = 0; };   // material: +6
++struct Dt1File;
 +struct TileCandidates {
 +    std::array<std::pair<const Dt1File*, int>, 40> entries{};
 +    std::size_t count = 0;
@@ -8995,13 +9216,113 @@ index 046bd9e..66210fe 100644
 +    const auto& operator[](std::size_t i) const { return entries[i]; }
 +    void emplace_back(const Dt1File* file, int index) { entries[count++] = {file, index}; }
 +};
+ struct Dt1File {
+     std::string name;                                   // lower-case file name
+     std::vector<Dt1Head> tiles;                         // file order
++    std::string source_path;
++    // Flat open-addressed bucket index by (orient, style, seq) preserving
++    // exact reverse file order (FUN_00604ae0). Built eagerly in dt1_heads()
++    // and lazily if a caller mutates `tiles` directly (unit tests).
++    struct Bucket { std::uint64_t key = 0; std::uint32_t begin = 0, count = 0; };
++    mutable std::size_t indexed_count = 0;
++    mutable std::vector<Bucket> buckets;
++    mutable std::vector<int> order;
++
++    static constexpr std::uint64_t pack_key(int orient, int style, int seq) noexcept {
++        return (std::uint64_t(std::uint32_t(orient)) << 32)
++             | (std::uint64_t(std::uint16_t(style)) << 16)
++             |  std::uint16_t(seq);
++    }
++    static constexpr std::uint64_t hash_key(std::uint64_t key) noexcept {
++        key ^= key >> 33;
++        key *= 0xff51afd7ed558ccdull;
++        key ^= key >> 33;
++        return key;
++    }
++    void ensure_index() const {
++        if (indexed_count == tiles.size() && (!buckets.empty() || tiles.empty())) return;
++        indexed_count = tiles.size();
++        buckets.clear();
++        order.clear();
++        if (tiles.empty()) return;
++        std::size_t cap = 16;
++        while (cap < tiles.size() * 2) cap <<= 1;
++        buckets.assign(cap, Bucket{});
++        const std::size_t mask = cap - 1;
++        for (const auto& t : tiles) {
++            const auto k = pack_key(t.orient, t.style, t.seq);
++            std::size_t slot = std::size_t(hash_key(k)) & mask;
++            while (buckets[slot].count && buckets[slot].key != k) slot = (slot + 1) & mask;
++            buckets[slot].key = k;
++            ++buckets[slot].count;
++        }
++        std::uint32_t off = 0;
++        for (auto& b : buckets) if (b.count) { b.begin = off; off += b.count; b.count = 0; }
++        order.resize(off);
++        for (int i = int(tiles.size()) - 1; i >= 0; --i) {
++            const auto& t = tiles[std::size_t(i)];
++            const auto k = pack_key(t.orient, t.style, t.seq);
++            std::size_t slot = std::size_t(hash_key(k)) & mask;
++            while (buckets[slot].key != k) slot = (slot + 1) & mask;
++            order[buckets[slot].begin + buckets[slot].count++] = i;
++        }
++    }
++    void append_candidates(int orient, int style, int seq, TileCandidates& out) const {
++        if (tiles.empty()) return;
++        if (unsigned(style) >= 65536u || unsigned(seq) >= 65536u) {
++            for (int i = int(tiles.size()) - 1; i >= 0 && out.size() < 40; --i) {
++                const auto& tile = tiles[std::size_t(i)];
++                if (tile.orient == orient && tile.style == style && tile.seq == seq) out.emplace_back(this, i);
++            }
++            return;
++        }
++        ensure_index();
++        const auto k = pack_key(orient, style, seq);
++        const std::size_t mask = buckets.size() - 1;
++        std::size_t slot = std::size_t(hash_key(k)) & mask;
++        while (buckets[slot].count) {
++            if (buckets[slot].key == k) {
++                const std::uint32_t begin = buckets[slot].begin, end = begin + buckets[slot].count;
++                for (std::uint32_t p = begin; p < end && out.size() < 40; ++p) out.emplace_back(this, order[p]);
++                return;
++            }
++            slot = (slot + 1) & mask;
++        }
++    }
+ };
+ template <class Bytes> Dt1File dt1_heads(std::string name, const Bytes& bytes) {
+-    Dt1File file{ std::move(name), {} };
++    Dt1File file{ std::move(name), {}, {} };
+     auto read_i32 = [&](std::size_t offset) { std::int32_t value = 0; if (offset + 4 <= bytes.size()) std::memcpy(&value, bytes.data() + offset, 4); return value; };
+     const int count = read_i32(0x10c), off = read_i32(0x110);
++    file.tiles.reserve(count > 0 ? std::size_t(count) : 0);
+     for (int i = 0; i < count; ++i) {
+         const auto header = std::size_t(off) + std::size_t(i) * 0x60;
+         file.tiles.push_back({ read_i32(header + 0x14), read_i32(header + 0x18), read_i32(header + 0x1c), read_i32(header + 0x20), (read_i32(header + 4) >> 16) & 0xffff });
+     }
++    file.ensure_index();
+     return file;
+ }
+ 
+@@ -60,13 +144,12 @@ inline std::vector<const Dt1File*> room_dt1_list(std::uint32_t mask, const RoomD
+ // whose running rarity reaches rand(total) + 1.
+ // The candidates for a key (FUN_00604ae0): up to 40, the room's DT1s in
+ // list order, each one's tiles in reverse file order.
+-inline std::vector<std::pair<const Dt1File*, int>> tile_candidates(const std::vector<const Dt1File*>& list, int orient, int style, int seq) {
+-    std::vector<std::pair<const Dt1File*, int>> candidates;
 +inline TileCandidates tile_candidates(const std::vector<const Dt1File*>& list, int orient, int style, int seq) {
 +    // The original picker already limits the list to 40. A fixed scratch list
 +    // avoids allocating and freeing several vectors for every map tile.
 +    TileCandidates candidates;
      for (const auto* file : list) {
-         for (int i = int(file->tiles.size()) - 1; i >= 0 && candidates.size() < 40; --i) {
-             const auto& tile = file->tiles[std::size_t(i)];
+-        for (int i = int(file->tiles.size()) - 1; i >= 0 && candidates.size() < 40; --i) {
+-            const auto& tile = file->tiles[std::size_t(i)];
+-            if (tile.orient == orient && tile.style == style && tile.seq == seq) candidates.emplace_back(file, i);
+-        }
++        file->append_candidates(orient, style, seq, candidates);
+         if (candidates.size() >= 40) break;
+     }
+     return candidates;
 diff --git a/components/ds1/ds1.hpp b/components/ds1/ds1.hpp
 index 1116448..15fccfd 100644
 --- a/components/ds1/ds1.hpp
@@ -14674,7 +14995,7 @@ index 2287d6f..de9d9f9 100644
      // ticks, its aurastats (toblock dm56) on the player.
      // ponytail: the aura events (+0x84) and the passive part
 diff --git a/components/game/gamedata.cpp b/components/game/gamedata.cpp
-index 38ac389..17d4f7c 100644
+index 38ac389..56aa0a3 100644
 --- a/components/game/gamedata.cpp
 +++ b/components/game/gamedata.cpp
 @@ -82,11 +82,17 @@ CofAnim player_cof(const d2d::mpq::Stack& mpqs, const std::vector<d2d::compcode:
@@ -14739,23 +15060,79 @@ index 38ac389..17d4f7c 100644
      }
      npc.size_x = std::atoi(std::string(objects.get(row, "SizeX")).c_str());
      npc.size_y = std::atoi(std::string(objects.get(row, "SizeY")).c_str());
-@@ -645,6 +665,15 @@ void finish_level(Level& level) {
+@@ -625,8 +645,11 @@ void finish_level(Level& level) {
+     // walls, trees, roofs, shadows in one map.
+     // ponytail: first match, not game.exe's rarity pick — generated levels
+     // carry the real picks (Level::picks) and use those instead.
+-    for (const auto& dt1 : level.dt1s)
+-        for (const auto& tile : dt1.tiles()) level.tile_lookup.try_emplace(tile_key(tile.style, tile.sequence, tile.type), &tile);
++    // Populate tile_lookup once per level (dt1s never change across relevel calls).
++    if (level.tile_lookup.empty()) {
++        for (const auto& dt1 : level.dt1s)
++            for (const auto& tile : dt1.tiles()) level.tile_lookup.try_emplace(tile_key(tile.style, tile.sequence, tile.type), &tile);
++    }
+     // Collision grid from the same tiles the renderer draws: floors
+     // (type 0) and walls/objects, but not shadows (13) or roofs (15).
+     // A tile's 25 DT1 subtile flags OR straight into the grid, rows stored
+@@ -637,28 +660,59 @@ void finish_level(Level& level) {
+     const int walk_width = map.width() * 5;
+     level.walk.assign(std::size_t(walk_width) * std::size_t(map.height()) * 5, 0);
+     auto stamp_tile = [&](int cell_x, int cell_y, const d2d::dt1::Tile& tile) {
+-        for (int k = 0; k < 25; ++k)
+-            level.walk[std::size_t(cell_y * 5 + 4 - k / 5) * std::size_t(walk_width) + std::size_t(cell_x * 5 + k % 5)] |= tile.subtile_flags[std::size_t(k)];
++        std::uint64_t w0, w1, w2;
++        std::memcpy(&w0, tile.subtile_flags.data(), 8);
++        std::memcpy(&w1, tile.subtile_flags.data() + 8, 8);
++        std::memcpy(&w2, tile.subtile_flags.data() + 16, 8);
++        if ((w0 | w1 | w2 | tile.subtile_flags[24]) == 0) return;
++        for (int row = 0; row < 5; ++row) {
++            auto* dst = level.walk.data() + std::size_t(cell_y * 5 + 4 - row) * std::size_t(walk_width) + std::size_t(cell_x * 5);
++            const auto* src = tile.subtile_flags.data() + std::size_t(row) * 5;
++            dst[0] |= src[0]; dst[1] |= src[1]; dst[2] |= src[2]; dst[3] |= src[3]; dst[4] |= src[4];
++        }
+     };
+     auto stamp = [&](int cell_x, int cell_y, int style, int seq, int type) {
+         const auto found = level.tile_lookup.find(tile_key(style, seq, type));
          if (found != level.tile_lookup.end()) stamp_tile(cell_x, cell_y, *found->second);
      };
      if (!level.picks.empty()) {
 +        // The DS1 bounds enclose gaps between generated rooms. No tile at
 +        // all means outside a room (0x27), not an empty walkable floor.
 +        // Otherwise nearest_free can place a player in an isolated black gap.
-+        for (int cell_y = 0; cell_y < map.height(); ++cell_y)
-+            for (int cell_x = 0; cell_x < map.width(); ++cell_x)
-+                if (level.picks[std::size_t(cell_y) * map.width() + cell_x].empty())
-+                    for (int k = 0; k < 25; ++k)
-+                        level.walk[std::size_t(cell_y * 5 + k / 5) * walk_width + cell_x * 5 + k % 5] = 0x27;
-+
          for (int cell_y = 0; cell_y < map.height(); ++cell_y)
-             for (int cell_x = 0; cell_x < map.width(); ++cell_x)
-                 for (const auto& pick : level.picks[std::size_t(cell_y) * std::size_t(map.width()) + std::size_t(cell_x)]) {
-@@ -658,7 +687,7 @@ void finish_level(Level& level) {
+-            for (int cell_x = 0; cell_x < map.width(); ++cell_x)
+-                for (const auto& pick : level.picks[std::size_t(cell_y) * std::size_t(map.width()) + std::size_t(cell_x)]) {
++            for (int cell_x = 0; cell_x < map.width(); ++cell_x) {
++                const auto cell_picks = level.picks[std::size_t(cell_y) * std::size_t(map.width()) + std::size_t(cell_x)];
++                if (cell_picks.empty()) {
++                    for (int row = 0; row < 5; ++row) {
++                        auto* dst = level.walk.data() + std::size_t(cell_y * 5 + row) * std::size_t(walk_width) + std::size_t(cell_x * 5);
++                        dst[0] = dst[1] = dst[2] = dst[3] = dst[4] = 0x27;
++                    }
++                    continue;
++                }
++                std::uint8_t cell_mask = 0;
++                const d2d::dt1::Tile* prev_stamp = nullptr;
++                for (const auto& pick : cell_picks) {
+                     if (!pick.stamp) continue;
+-                    if (pick.layer == 1 || pick.layer == 2 || (pick.layer == 0 && pick.orient != 13 && pick.orient != 15)) stamp_tile(cell_x, cell_y, *pick.stamp);
+-                    for (int k = 0; k < 25 && pick.cell; ++k) level.walk[std::size_t(cell_y * 5 + k / 5) * std::size_t(walk_width) + std::size_t(cell_x * 5 + k % 5)] |= pick.cell;
++                    if (pick.stamp != prev_stamp && (pick.layer == 1 || pick.layer == 2 || (pick.layer == 0 && pick.orient != 13 && pick.orient != 15))) {
++                        stamp_tile(cell_x, cell_y, *pick.stamp);
++                        prev_stamp = pick.stamp;
++                    }
++                    cell_mask |= pick.cell;
+                 }
++                if (cell_mask) {
++                    for (int row = 0; row < 5; ++row) {
++                        auto* dst = level.walk.data() + std::size_t(cell_y * 5 + row) * std::size_t(walk_width) + std::size_t(cell_x * 5);
++                        dst[0] |= cell_mask; dst[1] |= cell_mask; dst[2] |= cell_mask; dst[3] |= cell_mask; dst[4] |= cell_mask;
++                    }
++                }
++            }
+         for (const auto& patch : level.patches)
+             for (int k = 0; k < 25; ++k) {
+                 auto& walk_cell = level.walk[std::size_t(patch.y * 5 + 4 - k / 5) * std::size_t(walk_width) + std::size_t(patch.x * 5 + k % 5)];
                  if (patch.old_tile) walk_cell &= std::uint8_t(~patch.old_tile->subtile_flags[std::size_t(k)]);
                  if (patch.tile) walk_cell |= patch.tile->subtile_flags[std::size_t(k)];
              }
@@ -14764,7 +15141,7 @@ index 38ac389..17d4f7c 100644
          return;
      }
      for (int cell_y = 0; cell_y < map.height(); ++cell_y)
-@@ -675,12 +704,42 @@ void finish_level(Level& level) {
+@@ -675,12 +729,42 @@ void finish_level(Level& level) {
                  if (cell.wall_type == 3) stamp(cell_x, cell_y, cell.style, cell.sequence, 4);   // a corner's second tile (FUN_0066e9b0)
              }
          }
@@ -14780,9 +15157,8 @@ index 38ac389..17d4f7c 100644
 +    auto stream=mpqs.open(path);if(!stream)return std::nullopt;
 +    auto archive=tile_pixels?d2d::dt1::Archive::from_lazy_stream(std::move(*stream)):d2d::dt1::Archive::from_stream(*stream,mode);
 +    tile_cache->archives.emplace(std::move(path),archive);return archive;
- }
- 
--LevelDt1s load_level_dt1s(Level& level, d2d::mpq::Stack& mpqs, d2d::drlg::OutdoorAssets& assets, int type, d2d::dt1::Pixels pixels) {
++}
++
 +void GameData::trim_tile_pixels(std::size_t budget) const {
 +    std::lock_guard lock(tile_cache->mutex);std::vector<const d2d::dt1::Tile*> loaded;std::size_t total=0;
 +    for(const auto& [path,archive]:tile_cache->archives)for(const auto& tile:archive.tiles())if(tile.load_pixels&&tile.pixel_storage()){
@@ -14792,8 +15168,9 @@ index 38ac389..17d4f7c 100644
 +    for(const auto& [path,archive]:tile_cache->archives)for(const auto& tile:archive.tiles())if(tile.load_pixels&&tile.pixel_storage())loaded.push_back(&tile);
 +    std::sort(loaded.begin(),loaded.end(),[](auto* a,auto* b){return a->last_draw<b->last_draw;});
 +    for(auto* tile:loaded){if(total<=budget)break;total-=tile->pixel_storage();tile->release_pixels();}
-+}
-+
+ }
+ 
+-LevelDt1s load_level_dt1s(Level& level, d2d::mpq::Stack& mpqs, d2d::drlg::OutdoorAssets& assets, int type, d2d::dt1::Pixels pixels) {
 +LevelDt1s load_level_dt1s(Level& level, const GameData& data, d2d::mpq::Stack& mpqs, d2d::drlg::OutdoorAssets& assets, int type) {
      LevelDt1s dt1s;
 -    dt1s.heads = d2d::drlg::load_room_dt1s(assets, [&](const std::string& path) { return mpqs.try_read(path); }, type);
@@ -14810,7 +15187,7 @@ index 38ac389..17d4f7c 100644
      std::vector<std::pair<const d2d::drlg::Dt1File*, std::string>> files;
      for (std::size_t row = 0; row < assets.lvl_types.size(); ++row)
          if (d2d::drlg::to_int(assets.lvl_types.get(row, "Id"), -1) == type)
-@@ -690,9 +749,9 @@ LevelDt1s load_level_dt1s(Level& level, d2d::mpq::Stack& mpqs, d2d::drlg::Outdoo
+@@ -690,9 +774,9 @@ LevelDt1s load_level_dt1s(Level& level, d2d::mpq::Stack& mpqs, d2d::drlg::Outdoo
          if (dt1s.heads.always[k]) files.emplace_back(dt1s.heads.always[k], std::array{ "Act1/Outdoors/Blank.dt1", "Act1/Barracks/InvisWal.dt1", "Act1/Barracks/Warp.dt1" }[k]);
      level.dt1s.reserve(files.size());                      // archive points into it
      for (const auto& [file_key, file] : files) {
@@ -14823,15 +15200,47 @@ index 38ac389..17d4f7c 100644
      }
      return dt1s;
  }
-@@ -782,7 +841,6 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
+@@ -782,18 +866,31 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
      const auto own = made.size();
      auto built = d2d::drlg::level_room_tiles(made, level.plain, assets.data, dt1s.heads, level.id, d2d::drlg::warp_slots(assets, level.id), notes, order, std::move(outside), up_count);
      const int width = level.ds1.width(), height = level.ds1.height();
 -    level.picks.assign(std::size_t(width) * std::size_t(height), {});
      auto step_of = [&](int room) { return int(built[std::size_t(room)].step); };
++    const d2d::drlg::Dt1File* last_file = nullptr;
++    const d2d::dt1::Archive* last_archive = nullptr;
      auto tile_of = [&](const d2d::drlg::Dt1File* file, int index) -> const d2d::dt1::Tile* {
-         const auto found = file ? dt1s.archive.find(file) : dt1s.archive.end();
-@@ -810,27 +868,46 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
+-        const auto found = file ? dt1s.archive.find(file) : dt1s.archive.end();
+-        return found == dt1s.archive.end() || index < 0 || std::size_t(index) >= found->second->size() ? nullptr : &found->second->tiles()[std::size_t(index)];
++        if (!file || index < 0) return nullptr;
++        if (file != last_file) {
++            last_file = file;
++            const auto found = dt1s.archive.find(file);
++            last_archive = found == dt1s.archive.end() ? nullptr : found->second;
++        }
++        return !last_archive || std::size_t(index) >= last_archive->size() ? nullptr : &last_archive->tiles()[std::size_t(index)];
+     };
++    // Precompute O(1) cell -> holding room index (matching first-in-built order).
++    std::vector<int> cell_holder(std::size_t(width) * std::size_t(height), -1);
++    for (std::size_t k = built.size(); k-- > 0;) {
++        const auto& r = built[k];
++        const int x0 = std::max(0, r.x), x1 = std::min(width, r.x + r.width);
++        const int y0 = std::max(0, r.y), y1 = std::min(height, r.y + r.height);
++        for (int y = y0; y < y1; ++y)
++            std::fill_n(cell_holder.data() + std::size_t(y) * std::size_t(width) + x0, std::size_t(std::max(0, x1 - x0)), int(k));
++    }
+     auto holder = [&](std::size_t owner, int x, int y) {
+-        auto holds = [&](const d2d::drlg::BuiltRoom& candidate) { return x >= candidate.x && y >= candidate.y && x < candidate.x + candidate.width && y < candidate.y + candidate.height; };
+-        if (holds(built[owner])) return int(owner);
+-        for (std::size_t k = 0; k < built.size(); ++k)
+-            if (holds(built[k])) return int(k);
+-        return -1;
++        const auto& r = built[owner];
++        if (x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height) return int(owner);
++        return cell_holder[std::size_t(y) * std::size_t(width) + std::size_t(x)];
+     };
+     // FUN_0066db20's tile flags as FUN_0064c790 stamps them (2 / 0x40 / 0x80: 0x10, 0x01, 0x04).
+     auto cell_of = [](std::uint32_t word) { return std::uint8_t((word & 0x10000000u ? 0x10 : 0) | (word & 0x20000u ? 0x01 : 0) | (word & 0x10000u ? 0x04 : 0)); };
+@@ -810,27 +907,52 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
          if (holding >= 0 && step_of(holding) < step && (at->old_file != at->file || at->old_index != at->index))
              level.patches.push_back({ tile.x, tile.y, tile_of(at->old_file, at->old_index), tile_of(at->file, at->index) });
      }
@@ -14848,20 +15257,27 @@ index 38ac389..17d4f7c 100644
 +        return drawn;
 +    };
 +    std::vector<std::uint32_t> counts(std::size_t(width) * std::size_t(height));
++    std::size_t total_placed = 0;
++    for (const auto& r : built) total_placed += r.tiles.size();
++    std::vector<const d2d::dt1::Tile*> resolved;
++    resolved.reserve(total_placed);
 +    for (std::size_t owner = 0; owner < built.size(); ++owner)
-+        for (const auto& tile : built[owner].tiles)
-+            if (tile.x >= 0 && tile.y >= 0 && tile.x < width && tile.y < height && drawn_tile(owner, tile))
-+                ++counts[std::size_t(tile.y) * width + tile.x];
++        for (const auto& tile : built[owner].tiles) {
++            const d2d::dt1::Tile* drawn = (tile.x >= 0 && tile.y >= 0 && tile.x < width && tile.y < height) ? drawn_tile(owner, tile) : nullptr;
++            resolved.push_back(drawn);
++            if (drawn) ++counts[std::size_t(tile.y) * width + tile.x];
++        }
 +    level.picks.reset(counts);
 +    std::fill(counts.begin(), counts.end(), 0);
++    std::size_t rcursor = 0;
      for (std::size_t owner = 0; owner < built.size(); ++owner)
          for (std::size_t index = 0; index < built[owner].tiles.size(); ++index) {
              const auto& tile = built[owner].tiles[index];
-             if (tile.x < 0 || tile.y < 0 || tile.x >= width || tile.y >= height) continue;
+-            if (tile.x < 0 || tile.y < 0 || tile.x >= width || tile.y >= height) continue;
 -            auto drawn = tile_of(tile.file, tile.index);
 -            if (!drawn && owner >= own)                  // the camp's, unpicked (camp_rooms): the level's first of its kind
 -                if (const auto found = level.tile_lookup.find(tile_key(int((tile.word >> 20) & 0x3f), int((tile.word >> 8) & 0xff), tile.orient)); found != level.tile_lookup.end()) drawn = found->second;
-+            auto drawn = drawn_tile(owner, tile);
++            const d2d::dt1::Tile* drawn = resolved[rcursor++];
              if (!drawn) continue;
              // What it was when the room it lies in came up: none if that came up first.
              const int holding = holder(owner, tile.x, tile.y);
@@ -14886,7 +15302,7 @@ index 38ac389..17d4f7c 100644
          }
      return built;
  }
-@@ -875,6 +952,12 @@ void relevel(Level& level, const std::vector<std::size_t>& came_up, const GameDa
+@@ -875,6 +997,12 @@ void relevel(Level& level, const std::vector<std::size_t>& came_up, const GameDa
      if (outside.empty() && up_count == level.laid_up && (order == level.laid || (level.laid.empty() && std::ranges::is_sorted(order) && order.size() == count))) return;
      const auto start_ms = d2d::log::ms();
      std::vector<std::string> notes;
@@ -14899,7 +15315,7 @@ index 38ac389..17d4f7c 100644
      const auto built = lay_tiles(level, level.rooms, order, notes, std::move(outside), up_count);
      for (const auto& room : built)
          if (room.seed) {
-@@ -909,7 +992,7 @@ std::size_t set_level_tiles(Level& level, const d2d::drlg::OutdoorAssets& assets
+@@ -909,7 +1037,7 @@ std::size_t set_level_tiles(Level& level, const d2d::drlg::OutdoorAssets& assets
      level.plain = plain;
      const auto built = lay_tiles(level, made, {}, notes);
      std::size_t placed = 0;
@@ -14908,7 +15324,7 @@ index 38ac389..17d4f7c 100644
      level.room1_seeds.assign(made.size(), 0);
      level.nopop_rooms.assign(made.size(), false);
      level.room_areas.assign(made.size(), {});
-@@ -998,7 +1081,7 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
+@@ -998,7 +1126,7 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
      const auto outdoor_level = d2d::rules::level_ids::act_of(level.id) == 2 ? d2d::drlg::act3_outdoor_level(assets.levels, game_data.act3_layout, level.id)
                                                                              : d2d::drlg::outdoor_level(assets.levels, game_data.layout_of(level.id), level.id);
      if (outdoor_level.rect.width == 0) { d2d::log::warn("{}: the layout didn't place it", level.name); return false; }
@@ -14917,7 +15333,7 @@ index 38ac389..17d4f7c 100644
      assets.data.dt1s = &dt1s.heads;                          // stamps pick their shadows as they go (game.exe's rolls)
      auto outdoor = d2d::drlg::generate_outdoor(assets.data, outdoor_level, d2d::drlg::level_seed(game_data.map_seed, level.id));
      assets.data.dt1s = nullptr;
-@@ -1061,7 +1144,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
+@@ -1061,7 +1189,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
      level.ds1 = d2d::ds1::Map(width, height, 4, 2);
      level.world_x = rect[0];
      level.world_y = rect[1];
@@ -14926,7 +15342,7 @@ index 38ac389..17d4f7c 100644
      const auto placed = set_level_tiles(level, assets, dt1s, made, {}, notes);
      level.rooms = std::move(made);
      for (const auto& note : notes) d2d::log::info("  not implemented: {}", note);
-@@ -1076,7 +1159,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
+@@ -1076,7 +1204,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
  std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBuilder& builder, int id) {
      const auto start_ms = d2d::log::ms();
      std::lock_guard lock(builder.mutex);
@@ -14935,7 +15351,7 @@ index 38ac389..17d4f7c 100644
      auto& assets = *builder.act1;
      const auto row = d2d::drlg::level_row(assets.levels, id);
      if (!row) return nullptr;
-@@ -1093,6 +1176,7 @@ std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBui
+@@ -1093,6 +1221,7 @@ std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBui
          if (num(builder.levels.get(row_index, "Id")) != id) continue;
          auto text = [&](std::string column) { return builder.levels.get(row_index, column); };
          level->layer = num(text("Layer"));
@@ -14943,7 +15359,7 @@ index 38ac389..17d4f7c 100644
          level->light = level_light(text("Intensity"), text("Red"), text("Green"), text("Blue"));
          level->rain = text("Rain") == "1";
          level->teleport = d2d::drlg::to_int(text("Teleport"), 1);
-@@ -1191,13 +1275,20 @@ std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int
+@@ -1191,13 +1320,20 @@ std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int
  void GameData::want_level(int id) const {
      if (!builder || !builder->act1 || id == town.id || levels.contains(id) || builder->jobs.contains(id)
          || !std::ranges::contains(kBuiltLevels, id)) return;
@@ -14965,7 +15381,7 @@ index 38ac389..17d4f7c 100644
              install_level(*this, job->first, finish_job(job->second, job->first));
              job = builder->jobs.erase(job);
          } else ++job;
-@@ -1207,6 +1298,7 @@ const Level* GameData::level(int id) const {
+@@ -1207,6 +1343,7 @@ const Level* GameData::level(int id) const {
      if (id == town.id) return &town;
      if (const auto found = levels.find(id); found != levels.end()) return found->second.get();
      want_level(id);
@@ -14973,7 +15389,7 @@ index 38ac389..17d4f7c 100644
      const auto job = builder ? builder->jobs.find(id) : decltype(builder->jobs.end()){};
      if (!builder || job == builder->jobs.end()) return nullptr;
      auto level = finish_job(job->second, id);                    // built now, or waited for
-@@ -1219,6 +1311,15 @@ const Level* GameData::level(int id) const {
+@@ -1219,6 +1356,15 @@ const Level* GameData::level(int id) const {
  // it, and where its warps lead.
  void want_nearby(const GameData& game_data, const Level& level) {
      const auto& layout = game_data.layout_of(level.id);
