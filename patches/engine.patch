@@ -4915,10 +4915,10 @@ index a1c88ed..185e9a1 100644
  }  // namespace d2d::client
 diff --git a/apps/d2d/tile_blit.cpp b/apps/d2d/tile_blit.cpp
 new file mode 100644
-index 0000000..7270bf6
+index 0000000..5fe4b1b
 --- /dev/null
 +++ b/apps/d2d/tile_blit.cpp
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,297 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +#include "world_view.hpp"
 +#include <cstring>
@@ -5046,18 +5046,31 @@ index 0000000..7270bf6
 +    }
 +    const auto& pals = *light.pal;
 +    if (low >> 3 == high >> 3) { blit_dt1_tile(framebuffer, tile, pals[std::size_t(low >> 3)], screen_x, screen_y, alpha_all, hole); return; }
-+    std::array<float, kPatch * kPatch> corners;
-+    for (std::size_t i = 0; i < kPatch * kPatch; ++i) corners[i] = float(raw_corners[i]);
-+    // Screen offset from the top corner -> subtiles into the cell: dx - dy =
-+    // x / 80 cells, dx + dy = y / 40.
-+    auto level_at = [&](int offset_x, float along_y) {
-+        const float along_x = float(offset_x) / (kIsoW / 2);
-+        const float grid_a = std::clamp((along_y + along_x) * 2.5f + kOrigin, 0.f, kPatch - 1.001f);
-+        const float grid_b = std::clamp((along_y - along_x) * 2.5f + kOrigin, 0.f, kPatch - 1.001f);
++    // Screen offset from the top corner -> subtiles into the cell:
++    // (along_y + along_x) * 2.5 + 6 = ((pixel_y - top_y) * 2 + offset_x + 192) / 32,
++    // because kIsoW/2 == 80 (2.5/80 == 1/32) and kIsoH/2 == 40 (2.5/40 == 1/16).
++    // Evaluating in exact 5-bit fixed-point avoids the 256-float copy and per-group
++    // float division/interpolation while staying bit-identical to the float reference.
++    static_assert(kIsoW == 160 && kIsoH == 80);
++    auto level_at_q = [&](int offset_x, int ay) -> std::size_t {
++        const int qa = ay + offset_x + (kOrigin << 5);
++        const int qb = ay - offset_x + (kOrigin << 5);
++        if (unsigned(qa) < 480u && unsigned(qb) < 480u) {
++            const int col = qa >> 5, fa = qa & 31;
++            const int row = qb >> 5, fb = qb & 31;
++            const std::uint8_t* corner = &raw_corners[std::size_t(row * kPatch + col)];
++            const int top = (int(corner[0]) << 5) + (int(corner[1]) - int(corner[0])) * fa;
++            const int bot = (int(corner[kPatch]) << 5) + (int(corner[kPatch + 1]) - int(corner[kPatch])) * fa;
++            return std::size_t((top * (32 - fb) + bot * fb) >> 13);
++        }
++        const float grid_a = qa <= 0 ? 0.f : (qa >= 480 ? kPatch - 1.001f : float(qa) * (1.f / 32.f));
++        const float grid_b = qb <= 0 ? 0.f : (qb >= 480 ? kPatch - 1.001f : float(qb) * (1.f / 32.f));
 +        const int column = int(grid_a), row = int(grid_b);
 +        const float frac_a = grid_a - float(column), fb2 = grid_b - float(row);
-+        const float* corner = &corners[std::size_t(row * kPatch + column)];
-+        return std::size_t(int((corner[0] + (corner[1] - corner[0]) * frac_a) * (1 - fb2) + (corner[kPatch] + (corner[kPatch + 1] - corner[kPatch]) * frac_a) * fb2) >> 3);
++        const std::uint8_t* corner = &raw_corners[std::size_t(row * kPatch + column)];
++        const float c0 = float(corner[0]), c1 = float(corner[1]);
++        const float c2 = float(corner[kPatch]), c3 = float(corner[kPatch + 1]);
++        return std::size_t(int((c0 + (c1 - c0) * frac_a) * (1.f - fb2) + (c2 + (c3 - c2) * frac_a) * fb2) >> 3);
 +    };
 +    const int first_px = screen_x + left, last_px = screen_x + right - 1;
 +    // Wall lighting depends only on the screen column; reuse it across rows.
@@ -5068,28 +5081,28 @@ index 0000000..7270bf6
 +            const int clear_end = std::min(last_px + 1, int(kScreenWidth));
 +            std::fill_n(wall_levels.data() + first_px, std::size_t(clear_end - first_px), std::uint8_t{0});
 +        }
-+        const float wall_along_y = float(kIsoH / 2) / (kIsoH / 2);
++        constexpr int kWallAy = 80; // wall_along_y == 1.0 => 1.0 * 2.5 * 32 == 80
 +        const bool opaque = !hole && alpha_all >= 255;
 +        for (int y = first; y < last; ++y) {
 +            const int pixel_y = screen_y + y;
-+            const float row_along_y = floor ? float(pixel_y - top_y) / (kIsoH / 2) : wall_along_y;
++            const int row_ay = floor ? (pixel_y - top_y) * 2 : kWallAy;
 +            d2mini::world_occlusion.visible(screen_x + left, screen_x + right, pixel_y, [&](int x0, int x1) {
 +            tile.spans(std::size_t(y), x0 - screen_x, x1 - screen_x, [&](int x, const std::uint8_t* indices, int count) {
 +                auto* pixel = framebuffer.data() + (std::size_t(pixel_y) * screen_w + screen_x + x) * 4;
 +                if (opaque) {
 +                    if (floor) {
 +                        for (int i = 0; i < count; ++i, pixel += 4) {
-+                            auto col = pals[level_at(screen_x + x + i - top_x, row_along_y)][indices[i]];
++                            auto col = pals[level_at_q(screen_x + x + i - top_x, row_ay)][indices[i]];
 +                            col.a = 255; std::memcpy(pixel, &col, 4);
 +                        }
 +                    } else {
 +                        for (int i = 0; i < count; ++i, pixel += 4) {
 +                            const int px = screen_x + x + i;
 +                            std::size_t lvl;
-+                            if (std::size_t(px) >= wall_levels.size()) lvl = level_at(px - top_x, wall_along_y);
++                            if (std::size_t(px) >= wall_levels.size()) lvl = level_at_q(px - top_x, kWallAy);
 +                            else {
 +                                auto& sample = wall_levels[std::size_t(px)];
-+                                if (!sample) sample = std::uint8_t(level_at(px - top_x, wall_along_y) + 1);
++                                if (!sample) sample = std::uint8_t(level_at_q(px - top_x, kWallAy) + 1);
 +                                lvl = sample - 1;
 +                            }
 +                            auto col = pals[lvl][indices[i]];
@@ -5100,11 +5113,11 @@ index 0000000..7270bf6
 +                    for (int i = 0; i < count; ++i, pixel += 4) {
 +                        const int px = screen_x + x + i;
 +                        std::size_t lvl;
-+                        if (floor) lvl = level_at(px - top_x, row_along_y);
-+                        else if (std::size_t(px) >= wall_levels.size()) lvl = level_at(px - top_x, wall_along_y);
++                        if (floor) lvl = level_at_q(px - top_x, row_ay);
++                        else if (std::size_t(px) >= wall_levels.size()) lvl = level_at_q(px - top_x, kWallAy);
 +                        else {
 +                            auto& sample = wall_levels[std::size_t(px)];
-+                            if (!sample) sample = std::uint8_t(level_at(px - top_x, wall_along_y) + 1);
++                            if (!sample) sample = std::uint8_t(level_at_q(px - top_x, kWallAy) + 1);
 +                            lvl = sample - 1;
 +                        }
 +                        const auto col = pals[lvl][indices[i]];
@@ -5131,7 +5144,7 @@ index 0000000..7270bf6
 +    const std::size_t group_count = last_group >= first_group ? std::size_t(last_group - first_group + 1) : 0;
 +    if (!floor && group_count > 0) std::fill_n(levels.data() + first_group, group_count, std::uint8_t{0});
 +    int floor_row = INT32_MIN;
-+    const float wall_along_y = float(kIsoH / 2) / (kIsoH / 2);
++    constexpr int kWallAy = 80;
 +    const bool opaque = !hole && alpha_all >= 255;
 +    for (int y = first; y < last; ++y) {
 +        const int pixel_y = screen_y + y;
@@ -5143,22 +5156,22 @@ index 0000000..7270bf6
 +            if (group_count > 0) std::fill_n(levels.data() + first_group, group_count, std::uint8_t{0});
 +            floor_row = sampled_y;
 +        }
-+        const float row_along_y = floor ? float(sampled_y - top_y) / (kIsoH / 2) : wall_along_y;
++        const int row_ay = floor ? (sampled_y - top_y) * 2 : kWallAy;
 +        const auto sampled_level = [&](int group) -> std::size_t {
 +#ifndef D2D_MIYOO
 +            if (floor && g_bench_legacy_light_cache && group >= 0 && group < int(kScreenWidth)) {
 +                auto& cached = legacy_floor_levels[std::size_t(group)];
-+                if (!cached) cached = std::uint8_t(level_at(group - top_x, row_along_y) + 1);
++                if (!cached) cached = std::uint8_t(level_at_q(group - top_x, row_ay) + 1);
 +                return std::size_t(cached - 1);
 +            }
 +#endif
 +            const std::size_t gidx = std::size_t(group >> 2);
 +            if (group >= 0 && gidx < levels.size()) {
 +                auto& cached = levels[gidx];
-+                if (!cached) cached = std::uint8_t(level_at(group - top_x, row_along_y) + 1);
++                if (!cached) cached = std::uint8_t(level_at_q(group - top_x, row_ay) + 1);
 +                return std::size_t(cached - 1);
 +            }
-+            return level_at(group - top_x, row_along_y);
++            return level_at_q(group - top_x, row_ay);
 +        };
 +        d2mini::world_occlusion.visible(screen_x + left, screen_x + right, pixel_y, [&](int x0, int x1) {
 +        tile.spans(std::size_t(y), x0 - screen_x, x1 - screen_x, [&](int x, const std::uint8_t* indices, int count) {
@@ -6689,7 +6702,7 @@ index 0000000..dec1d52
 +};
 +}
 diff --git a/apps/d2d/world_view.cpp b/apps/d2d/world_view.cpp
-index 08ed03d..8e2e801 100644
+index 08ed03d..066c84d 100644
 --- a/apps/d2d/world_view.cpp
 +++ b/apps/d2d/world_view.cpp
 @@ -1,6 +1,9 @@
@@ -6867,7 +6880,83 @@ index 08ed03d..8e2e801 100644
          const int want = see ? 0x80 : 0xff;
          const auto key = std::uint64_t(reinterpret_cast<std::uintptr_t>(level_key)) * 1000003u ^ (std::uint64_t(off) << 12 | std::uint64_t(type) << 6 | std::uint64_t(wall_index));
          auto found = fades.find(key);
-@@ -294,20 +218,39 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -242,10 +166,35 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+     };
+ 
+     const auto& upal_splash = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
++    // Derive exact isometric cell bounds from the active viewport clip rect
++    // (critical under Miyoo's world_big=1/2 zoom where most of ±12 is off-screen).
++    auto div_floor = [](int a, int b) { int q = a / b, r = a % b; return (r != 0 && ((r < 0) != (b < 0))) ? q - 1 : q; };
++    auto div_ceil = [&](int a, int b) { return -div_floor(-a, b); };
++#ifndef D2D_MIYOO
++    const bool legacy_world_tiles = g_bench_legacy_tiles;
++#else
++    constexpr bool legacy_world_tiles = false;
++#endif
++    const int vis_x0 = std::max(0, d2mini::world_occlusion.clip_left);
++    const int vis_x1 = std::min(screen_w, d2mini::world_occlusion.clip_right);
++    const int vis_y0 = std::max(0, d2mini::world_occlusion.clip_top);
++    const int vis_y1 = std::min(int(kScreenHeight), d2mini::world_occlusion.clip_bottom);
++    const int u_min = legacy_world_tiles ? -2 * kReach : std::max(-2 * kReach, div_floor(vis_x0 - cx0 - kIsoW / 2, kIsoW / 2) - 2);
++    const int u_max = legacy_world_tiles ?  2 * kReach : std::min( 2 * kReach, div_ceil(vis_x1 - cx0 + kIsoW / 2, kIsoW / 2) + 2);
++    const int floor_v_min = legacy_world_tiles ? -2 * kReach : std::max(-2 * kReach, div_floor(vis_y0 - (kFloorViewY + 48) - kIsoH, kIsoH / 2) - 1);
++    const int floor_v_max = legacy_world_tiles ?  2 * kReach : std::min( 2 * kReach, div_ceil(vis_y1 - (kFloorViewY + 48) + 256, kIsoH / 2) + 3);
++    const int wall_diag_min = legacy_world_tiles ? -2 * kReach : std::max(-2 * kReach, div_floor(vis_y0 - (kFloorViewY + 48) - kIsoH, kIsoH / 2) - 1);
++    const int wall_diag_max = legacy_world_tiles ?  2 * kReach : std::min( 2 * kReach, div_ceil(vis_y1 - (kFloorViewY + 48) + 640, kIsoH / 2) + 3);
++    // When rain is active, keep the full ±kReach floor walk so rain->rng steps identically.
++    const bool full_floor_walk = legacy_world_tiles || rain != nullptr;
++    const int floor_dy_min = full_floor_walk ? -kReach : std::max(-kReach, div_floor(floor_v_min - u_max, 2));
++    const int floor_dy_max = full_floor_walk ?  kReach : std::min( kReach, div_ceil(floor_v_max - u_min, 2));
+     // Row-major sweep so back rows render first. dy increases downward
+     // in screen space, so we iterate low→high dy for back-to-front.
+-    for (int dy = -kReach; dy <= kReach; ++dy) {
+-        for (int dx = -kReach; dx <= kReach; ++dx) {
++    for (int dy = floor_dy_min; dy <= floor_dy_max; ++dy) {
++        const int floor_dx_min = full_floor_walk ? -kReach : std::max({ -kReach, dy + u_min, floor_v_min - dy });
++        const int floor_dx_max = full_floor_walk ?  kReach : std::min({  kReach, dy + u_max, floor_v_max - dy });
++        for (int dx = floor_dx_min; dx <= floor_dx_max; ++dx) {
+             const int cell_x = base_x + dx;
+             const int cell_y = base_y + dy;
+             const auto [cell_level, off] = cell_at(cell_x, cell_y);
+@@ -257,9 +206,34 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+                 if (rain && (tile.material_flags & 2)) { const auto [splash_x, splash_y] = iso(cell_x, cell_y); rain->floor(rain->rng, splash_x, splash_y); }
+             };
+             if (!cell_level->picks.empty()) {                   // the tiles game.exe picked: floors, then shadows
+-                for (const int layer : { 1, 2 })
+-                    for (const auto& pick : cell_level->picks[off])
+-                        if (pick.layer == layer && !pick.hidden) { blit_cell(cell_x, cell_y, *pick.tile, layer); if (layer == 1) splash(*pick.tile); }
++                const auto cell_picks = cell_level->picks[off];
++                for (const int layer : { 1, 2 }) {
++                    for (std::size_t pi = 0; pi < cell_picks.size(); ++pi) {
++                        const auto& pick = cell_picks[pi];
++                        if (pick.layer != layer || pick.hidden) continue;
++                        // DrlgAnim lists all N animation frames of an animated floor tile
++                        // (material_flags & 0x100, e.g., River of Flame / Chaos Sanctuary lava)
++                        // on the same cell. Skip earlier frames that are fully overwritten by a
++                        // later frame of the same animated tile, avoiding 10x floor overdraw.
++                        bool superseded = false;
++                        if (!legacy_world_tiles && layer == 1 && pick.orient == 0 && (pick.tile->material_flags & 0x100)) {
++                            for (std::size_t pj = pi + 1; pj < cell_picks.size(); ++pj) {
++                                const auto& later = cell_picks[pj];
++                                if (later.layer == 1 && !later.hidden && later.orient == 0
++                                    && (later.tile->material_flags & 0x100)
++                                    && later.tile->style == pick.tile->style
++                                    && later.tile->sequence == pick.tile->sequence
++                                    && later.tile->width == pick.tile->width
++                                    && later.tile->height == pick.tile->height) {
++                                    superseded = true;
++                                    break;
++                                }
++                            }
++                        }
++                        if (!superseded) blit_cell(cell_x, cell_y, *pick.tile, layer);
++                        if (layer == 1) splash(*pick.tile);
++                    }
++                }
+                 continue;
+             }
+ 
+@@ -294,20 +268,39 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
          for (const auto& rain_splash : rain->splashes)
              if (const auto frames = scene.rain_splash[std::size_t(rain_splash.kind)].frames(); rain_splash.frame < int(frames.size()))
                  blit_additive(framebuffer, frames[std::size_t(rain_splash.frame)], upal_splash, nullptr, rain_splash.x, rain_splash.y);
@@ -6909,7 +6998,7 @@ index 08ed03d..8e2e801 100644
      set_phase(MainPhase::IngameWalls);
      // Walls / trees / roofs — same row-major sweep, per-cell one-pass
      // draw. All non-floor orientation types share the same iso
-@@ -325,32 +268,20 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -325,32 +318,20 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
      // game.exe buckets tiles by cell too (FUN_004dd7c0: FUN_00643340 gives
      // the tile's cell of the screen grid, each cell a slot of lists).
      // ponytail: how it interleaves units with a cell's walls isn't traced.
@@ -6947,7 +7036,7 @@ index 08ed03d..8e2e801 100644
              // Its overlays: PreDraw ones behind it, the rest in front
              // (FUN_00470390: AnimRate x 16 / 256 frames a tick).
              auto draw_overs = [&](bool pre) {
-@@ -359,25 +290,45 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -359,25 +340,45 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                      const auto* spr = scene.overlay_sprite(*overlay.overlay);
                      if (!spr || elapsed_ms < overlay.start) continue;
                      const auto frames = std::uint32_t(std::min(overlay.overlay->frames, int(spr->frames_per_direction())));
@@ -7001,7 +7090,7 @@ index 08ed03d..8e2e801 100644
                  continue;
              }
              if (unit.sprite) {
-@@ -389,10 +340,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -389,10 +390,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                  if (items) items->push_back({ &unit, bounds });
              } else {
                  auto elapsed = std::uint32_t(float(elapsed_ms - unit.mode_ms) * unit.rate);
@@ -7014,7 +7103,7 @@ index 08ed03d..8e2e801 100644
                  if (hovered && unit.name && !unit.name->empty()) bounds = composite_bounds(*unit.anim, unit.dir, elapsed, anchor_x, anchor_y);
              }
              draw_overs(false);
-@@ -401,8 +352,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -401,8 +402,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
              // frames at AnimRate 9.
              // ponytail: AnimRate read as frames a second; LoopWaitTime
              // (7000) not applied.
@@ -7027,7 +7116,21 @@ index 08ed03d..8e2e801 100644
              // Last drawn unit under the cursor = the frontmost one.
              if (hovered && unit.name && !unit.name->empty()) {
                  if (mouse_x >= bounds[0] && mouse_x < bounds[2] && mouse_y >= bounds[1] && mouse_y < bounds[3])
-@@ -451,60 +404,35 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -410,9 +413,11 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+             }
+         }
+     };
+-    for (int diag = -2 * kReach; diag <= 2 * kReach; ++diag) {
++    for (int diag = wall_diag_min; diag <= wall_diag_max; ++diag) {
+         draw_units_through(diag - 1);
+-        for (int dx = std::max(-kReach, diag - kReach); dx <= std::min(kReach, diag + kReach); ++dx) {
++        const int wall_dx_min = std::max({ -kReach, diag - kReach, div_ceil(u_min + diag, 2) });
++        const int wall_dx_max = std::min({  kReach, diag + kReach, div_floor(u_max + diag, 2) });
++        for (int dx = wall_dx_min; dx <= wall_dx_max; ++dx) {
+             const int dy = diag - dx;
+             const int cell_x = base_x + dx;
+             const int cell_y = base_y + dy;
+@@ -451,60 +456,35 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
          }
      }
      draw_units_through(1 << 20);
@@ -7105,7 +7208,7 @@ index 08ed03d..8e2e801 100644
  }
  
  void draw_composite(std::vector<std::uint8_t>& framebuffer, const Scene::PlayerAnim& anim,
-@@ -512,7 +440,7 @@ void draw_composite(std::vector<std::uint8_t>& framebuffer, const Scene::PlayerA
+@@ -512,7 +492,7 @@ void draw_composite(std::vector<std::uint8_t>& framebuffer, const Scene::PlayerA
                      std::uint32_t elapsed_ms, int anchor_x, int anchor_y) {
      composite_frames(anim, dir_want, elapsed_ms, [&](const d2d::dcc::Frame& frame, const d2d::cof::Layer* layer) {
          blit_dcc_frame(framebuffer, frame, pal, anchor_x, anchor_y, layer_trans(layer));
