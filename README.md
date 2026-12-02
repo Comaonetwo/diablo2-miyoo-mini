@@ -1,6 +1,6 @@
 # Diablo II for Miyoo Mini
 
-A community port of classic **Diablo II: Lord of Destruction** for Miyoo Mini / Mini Plus running Onion. Single-player acts **I–IV**; Act V, multiplayer and cinematics are disabled in this release.
+A community port of classic **Diablo II: Lord of Destruction** for Miyoo Mini / Mini Plus running Onion. Single-player acts **I–IV**, with experimental access to **Act V**.
 
 [Installation guide](packaging/INSTALL.md) · [Build from source](BUILDING.md) · [Third-party notices](THIRD-PARTY.md)
 
@@ -87,7 +87,7 @@ The release retains the mechanics of the console-tested 0.2.81 candidate. Compac
 - Complex damage displays show the primary hit/projectile, not the total over every projectile and target. Some original formatting/tooltip details differ.
 - Item self-repair/refill timer phase restarts after reload; Rabies uses local propagation pulses; some RNG, rounding and trajectory details differ from the original.
 - No exhaustive full-campaign playthrough or every rare skill/item combination is claimed. Automated tests and the owner's console testing provide bounded evidence.
-- Act V, multiplayer and cinematics are excluded, not hidden completed features.
+- Act V is experimental. You can enter Harrogath and explore, with work still underway on quests, rewards and boss encounters. Multiplayer and cinematics are disabled.
 
 If startup fails, check the required files and `Roms/PORTS/Games/DiabloII/diablo2.log`. For a gameplay issue, provide the version, character class, act/location, action before the problem and that log. There is no automatic crash upload.
 

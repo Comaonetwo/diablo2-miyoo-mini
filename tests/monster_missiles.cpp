@@ -50,10 +50,222 @@ static void check_stationary_actors(const GameData& data, Level& level) {
     }
 }
 
+static void check_other_stationary(const GameData& data, Level& level) {
+    d2d::rules::Rng rng{11};
+    Crowd crowd;
+    for (const char* id : {"suckernest1", "suckernest2", "suckernest3", "suckernest4", "lightningspire"}) {
+        auto actor = make_monster(data, data.monsters.row(id), 20, 20, rng, 0);
+        actor.sighted = true;
+        Foe player;
+        player.x = 22;
+        player.y = 20;
+        std::vector<Missile> shots;
+        std::vector<Monster> born;
+        for (unsigned tick = 1; tick <= 310 && shots.empty() && born.empty(); ++tick) {
+            monster_update(data, level, actor, {&player, 1}, rng, tick * 40, .04f, crowd, shots, {}, &born);
+            CHECK(actor.unit.x == 20 && actor.unit.y == 20 && !actor.unit.walking);
+        }
+        if (std::string_view(id) == "lightningspire") {
+            CHECK(!shots.empty() && born.empty());
+            CHECK(shots[0].info == &data.missiles.at("lightningtowernova"));
+        } else {
+            CHECK(shots.empty() && born.size() == 1);
+            CHECK(born.front().type == data.monsters.row(data.monsters.types[std::size_t(actor.type)].spawn));
+            CHECK(!level.unit_blocked(born.front().unit.x, born.front().unit.y));
+        }
+        std::printf("PASS stationary actor %s: %zu spawns, %zu projectiles\n", id, born.size(), shots.size());
+    }
+}
+
+static void check_battlefield_ally(const GameData& data, Level& level) {
+    d2d::rules::Rng rng{11};
+    Crowd crowd;
+    auto ally = make_monster(data, data.monsters.row("act5barb1"), 20, 20, rng, 0);
+    CHECK(ally.align == 2 && !View::MonsterView(ally).targetable());
+    auto enemy = make_monster(data, data.monsters.row("imp1"), 20.7f, 20, rng, 0);
+    std::array<Foe, 2> foes{};
+    foes[0].x = 20; foes[0].y = 21;
+    foes[1].x = enemy.unit.x; foes[1].y = enemy.unit.y; foes[1].of = &enemy;
+    std::vector<Missile> shots;
+    for (unsigned tick = 1; tick < 160 && foes[1].melee_by.empty(); ++tick) {
+        monster_update(data, level, ally, foes, rng, tick * 40, .04f, crowd, shots);
+        CHECK(!level.unit_blocked(ally.unit.x, ally.unit.y, ally.unit.shape));
+        CHECK(foes[0].damage == 0 && foes[0].melee_by.empty());
+    }
+    CHECK(!foes[1].melee_by.empty());
+    // If its enemy dies before the swing lands, the generic fallback
+    // target must never turn the committed swing against the player.
+    foes[1].alive = false;
+    foes[0].x = ally.unit.x + 0.4f;
+    foes[0].y = ally.unit.y;
+    ally.stats.to_hit = 1 << 20;
+    ally.stats.a1_min = ally.stats.a1_max = 100;
+    ally.struck = false;
+    set_mode(data, ally, "A1", 7000);
+    for (unsigned tick = 176; tick < 210; ++tick)
+        monster_update(data, level, ally, foes, rng, tick * 40, .04f, crowd, shots);
+    CHECK(foes[0].damage == 0 && foes[0].melee_by.empty());
+    std::puts("PASS Act V combatant targets enemies while remaining friendly to the player");
+}
+
+
+static void check_catapult(const GameData& data, Level& level) {
+    d2d::rules::Rng rng{11};
+    Crowd crowd;
+    auto catapult = make_monster(data, data.monsters.row("catapult2"), 20.f, 20.f, rng, 0);
+    Foe player;
+    player.x = 23.f;
+    player.y = 20.f;
+    std::vector<Missile> shots;
+    unsigned now = 40;
+    const auto lob = [&] { return std::ranges::find(shots, &data.missiles.at("catapultchargedball"), &Missile::info); };
+    while (now < 4000 && lob() == shots.end()) {
+        monster_update(data, level, catapult, {&player, 1}, rng, now, .04f, crowd, shots);
+        now += 40;
+    }
+    CHECK(lob() != shots.end() && lob()->to.has_value() && lob()->x == 20.f);
+    const auto impact_at = lob()->dies;
+    player.x = 26.f;
+    const auto tick = [&](unsigned at) {
+        missiles_update(level, shots, {&player, 1}, rng, at,
+                        [](float,float){return std::vector<std::array<int,4>>{};},
+                        [](Missile&){return false;}, [](int){return true;});
+    };
+    tick(impact_at - 40);
+    CHECK(lob() != shots.end() && lob()->x > 20.f && lob()->x < 23.f);
+    tick(impact_at);
+    CHECK(lob() == shots.end());
+    int bolts = 0;
+    for (const auto& shot : shots) {
+        if (shot.info != &data.missiles.at("catapultchargedballbolt")) continue;
+        ++bolts;
+        CHECK(shot.x == 23.f && shot.y == 20.f);
+        CHECK(std::ranges::any_of(shot.src.elements, [](const auto& hit) { return hit.type == 1 && hit.max > 0; }));
+    }
+    CHECK(bolts == data.missiles.at("catapultchargedball").hit_par1);
+    std::puts("PASS catapult launches, locks the impact point and emits damaging bolts");
+}
+
+static void check_vulture_and_death(const GameData& data, Level& level) {
+    d2d::rules::Rng rng{11};
+    Crowd crowd;
+    Foe player;
+    player.x = 23; player.y = 20;
+    auto bird = make_monster(data, data.monsters.row("vulture2"), 20, 20, rng, 0);
+    bird.sighted = true;
+    bird.aware = true;
+    bird.ai_state = 2;
+    bird.ai_state2 = 82;
+    bird.ai_state3 = 100;
+    std::vector<Missile> shots;
+    for (int tick = 1; tick <= 15; ++tick)
+        monster_update(data, level, bird, {&player, 1}, rng, tick * 40, .04f, crowd, shots);
+    CHECK(bird.aloft && bird.unit.x < 20 && bird.mode == "S1" && !bird.targetable());
+    CHECK(data.npc_timing(bird.npc, "S1").directions > 0);
+    bird.ai_state = 1;
+    bird.steps.clear();
+    monster_update(data, level, bird, {&player, 1}, rng, 650, .04f, crowd, shots);
+    CHECK(!bird.aloft && bird.targetable() && bird.mode == "S2");
+    CHECK(data.npc_timing(bird.npc, "S2").directions > 0);
+    CHECK(!level.unit_blocked(bird.unit.x, bird.unit.y, bird.unit.shape));
+    std::puts("PASS airborne scavenger displays S1, lands in S2 and becomes targetable");
+    for (const char* id : {"frozenhorror1", "frozenhorror2", "frozenhorror3", "frozenhorror4", "frozenhorror5"}) {
+        auto monster = make_monster(data, data.monsters.row(id), 20, 20, rng, 0);
+        const auto timing = data.npc_timing(monster.npc, "DT");
+        CHECK(timing.directions && timing.length_ms() > 0 && timing.length_ms() < 5000);
+        CHECK(hurt(data, monster, monster.hit_points, 1000));
+        CHECK(monster.mode == "DT" && monster.mode_until == 1000 + timing.length_ms());
+        monster_update(data, level, monster, {&player, 1}, rng, monster.mode_until - 1, .04f, crowd, shots);
+        CHECK(monster.mode == "DT");
+        monster_update(data, level, monster, {&player, 1}, rng, monster.mode_until, .04f, crowd, shots);
+        CHECK(monster.mode == "DD");
+        std::printf("PASS death %s (%s) %u frames at %u/256 per tick, %u ms\n",
+                    id, monster.npc.name.c_str(), timing.frames, timing.speed, timing.length_ms());
+    }
+    std::printf("PASS monster frame snapshot uses %zu vs %zu bytes per actor before nested allocations\n",
+                sizeof(View::MonsterView), sizeof(Monster));
+    CHECK(sizeof(View::MonsterView) < sizeof(Monster));
+}
+
+
+static void check_special_attacks(GameData& data, Level& level) {
+    d2d::rules::Rng rng{11};
+    Crowd crowd;
+    Foe player;
+    player.x = 20.6f;
+    player.y = 20;
+    player.level = 35;
+    std::vector<Missile> shots;
+    auto frost = make_monster(data, data.monsters.row("frozenhorror1"), 20, 20, rng, 0);
+    const auto* expected = &data.missiles.at("frozenhorror arcticblast1");
+    int frost_shots = 0;
+    int first_frame = -1;
+    bool animated = false;
+    for (unsigned tick = 1; tick <= 310 && (frost_shots < 3 || !animated); ++tick) {
+        monster_update(data, level, frost, {&player, 1}, rng, tick * 40, .04f, crowd, shots);
+        if (frost.breath >= 0 && frost.seq_frame >= 0) {
+            if (first_frame < 0) first_frame = frost.seq_frame;
+            animated |= frost.seq_frame != first_frame;
+        }
+        for (const auto& shot : shots) {
+            if (shot.info != expected) continue;
+            CHECK(std::ranges::any_of(shot.src.elements, [](const auto& hit) { return hit.type == 2 && hit.max > 0; }));
+            ++frost_shots;
+        }
+        shots.clear();
+        player.melee_by.clear();
+        player.damaged_by.clear();
+    }
+    CHECK(frost_shots >= 3 && animated);
+    std::puts("PASS Frozen Creeper uses Arctic Blast, advances its animation, and fires damaging cold missiles");
+
+    auto lord = make_monster(data, data.monsters.row("bloodlord1"), 20, 20, rng, 0);
+    const int frenzy = data.skills.by_name.at("BloodLordFrenzy");
+    lord.stats.to_hit2 = 1 << 20;
+    for (unsigned tick = 1; tick <= 310 && lord.frenzy.level == 0; ++tick) {
+        monster_update(data, level, lord, {&player, 1}, rng, tick * 40, .04f, crowd, shots);
+        player.melee_by.clear();
+        player.damaged_by.clear();
+    }
+    CHECK(lord.mode == "A2" && lord.frenzy.skill == frenzy && lord.frenzy.level == 1 && lord.frenzy.until > lord.unit.mode_ms);
+    std::puts("PASS Blood Lord lands an A2 Frenzy hit and receives its timed buff");
+
+    auto bat = make_monster(data, data.monsters.row("batdemon1"), 20, 20, rng, 0);
+    bool rose = false, dropped = false, landed = false;
+    for (unsigned tick = 1; tick <= 250 && !landed; ++tick) {
+        monster_update(data, level, bat, {&player, 1}, rng, tick * 40, .04f, crowd, shots);
+        rose |= bat.mode == "S3";
+        dropped |= rose && bat.mode == "S4";
+        landed |= dropped && bat.mode == "S2";
+    }
+    CHECK(landed);
+    for (const auto mode : {"S3", "S4", "S2"}) CHECK(data.npc_timing(bat.npc, mode).directions);
+    std::puts("PASS Act II bat demon uses take-off, dive and landing poses in order");
+
+    World world(&data, -1, -1);
+    world.fight.monsters.push_back(make_monster(data, data.monsters.row("scarab1"), 20, 20, rng, 0));
+    auto& scarab = world.fight.monsters.front();
+    set_mode(data, scarab, "GH", 1000);
+    world.fight.boss_events({&player, 1}, 1000);
+    world.fight.boss_events({&player, 1}, 1079);
+    CHECK(world.fight.pending.empty());
+    world.fight.boss_events({&player, 1}, 1080);
+    CHECK(world.fight.pending.size() == 8);
+    const auto* bolt = &data.missiles.at("buglightning");
+    CHECK(bolt->travel_sound > 0 && std::ranges::all_of(world.fight.pending, [&](const auto& shot) { return shot.info == bolt; }));
+    std::puts("PASS Scarab hit recovery emits eight lightning bolts with a sound mapping");
+}
+
+
 int main(int argc,char**argv)try{
  if(argc<2)return 0;setenv("D2D_SERIAL_LOADING","1",1);auto data=load_game_data(argv[1],std::filesystem::path(argv[1])/"LODPatch_114d.exe",3,false);CHECK(data);auto& d=*data;d2d::rules::Rng rng{3};
  Level a;a.id=37;a.ds1=d2d::ds1::Map(64,64,0,1);a.walk.resize(320*320);Crowd crowd;int poison_shots=0,other_shots=0;
  check_stationary_actors(d,a);
+ check_other_stationary(d,a);
+ check_battlefield_ally(d,a);
+ check_catapult(d,a);
+ check_vulture_and_death(d,a);
+ check_special_attacks(d,a);
  for(std::size_t type=0;type<d.monsters.types.size();++type){const auto& info=d.monsters.types[type];if(d.mon_npc[type].hc_idx>=410)continue;
   for(int diff=0;diff<3;++diff)for(auto pair:{std::pair{info.miss_a1,"A1"},std::pair{info.miss_a2,"A2"},std::pair{info.miss_c,"SC"},std::pair{info.miss_s1,"S1"}}){
    const auto it=d.missiles.find(pair.first);if(it==d.missiles.end()||!it->second.skill.empty())continue;

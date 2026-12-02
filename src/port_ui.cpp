@@ -120,11 +120,11 @@ void PortUI::draw(std::vector<std::uint8_t>& f,const Scene& scene) const {
   const char* labels[]{"Options","Controls","Resume Game","Save and return to menu","Exit Game"};
   for(int i=0;i<5;++i){const int y=275+i*47;if(i==row)rect(f,180,y-8,440,36,{64,51,33});const int width=font.measure(labels[i]);font.draw_tinted(f,800,600,pal,(800-width)/2,y,labels[i],i==row?255:220,i==row?214:214,i==row?139:205);}
  }else{
-  const std::string labels[]{std::string("Text: ")+(text_scale>100?"Big":"Default"),std::string("Panels: ")+(ui_scale>100?"Big":"Default"),std::string("HUD: ")+(compact?"Compact":"Original"),std::string("Sound: ")+(sound?"On":"Off"),std::string("World: ")+(world_big==2?"Closer (480)":world_big==1?"Big (640)":"Default (800)"),std::string("Combat loot: ")+(dim_loot?"Dim":"Normal"),std::string("Map opacity: ")+std::to_string(map_opacity)+"%",std::string("Font: ")+(readable_font?"Readable":"Original"),std::string("Belt: ")+(belt_sequential?"Sequential":"Potions"),std::string("Belt refill: ")+(belt_refill?"On":"Off"),std::string("SFX volume: ")+std::to_string(sfx_volume)+"%",std::string("Music volume: ")+std::to_string(music_volume)+"%",std::string("Frame rate: ")+(smooth_camera?"50 FPS":"25 FPS"),std::string("Lighting: ")+(fast?"Fast":"Quality"),std::string("HP / Mana: ")+(vital_numbers?"On":"Off"),std::string("Dual-core scanout: ")+(dual_core_scanout?"On":"Off")};
+  const std::string labels[]{std::string("Text: ")+(text_scale>100?"Big":"Default"),std::string("Panels: ")+(ui_scale>100?"Big":"Default"),std::string("HUD: ")+(compact?"Compact":"Original"),std::string("Sound: ")+(sound?"On":"Off"),std::string("World: ")+(world_big==2?"Closer (480)":world_big==1?"Big (640)":"Default (800)"),std::string("Combat loot: ")+(dim_loot?"Dim":"Normal"),std::string("Map opacity: ")+std::to_string(map_opacity)+"%",std::string("Font: ")+(readable_font?"Readable":"Original"),std::string("Belt: ")+(belt_sequential?"Sequential":"Potions"),std::string("Belt refill: ")+(belt_refill?"On":"Off"),std::string("SFX volume: ")+std::to_string(sfx_volume)+"%",std::string("Music volume: ")+std::to_string(music_volume)+"%",std::string("Frame rate: ")+(smooth_camera?"50 FPS":"25 FPS"),std::string("Lighting: ")+(fast?"Fast":"Quality"),std::string("HP / Mana: ")+(vital_numbers?"On":"Off"),std::string("Dual-core: ")+(dual_core_scanout?"On":"Off")};
   static_assert(std::size(labels)==option_count);
   const int first=std::clamp(row-3,0,option_count-7);
   for(int i=first;i<std::min(option_count,first+7);++i){const int y=108+(i-first)*56;if(i==row)rect(f,58,y-5,350,30,{64,51,33});font.draw_tinted(f,800,600,pal,79,y,labels[i],i==row?255:220,i==row?214:214,i==row?139:205);}
-  const char* descriptions[][3]={
+  constexpr std::string_view descriptions[][3]={
    {"Text size","Default or larger labels","for items and game panels."},
    {"Panel size","Default overlays or tall","panels for easier reading."},
    {"HUD layout","Compact belt and globes","or the original interface."},
@@ -140,12 +140,15 @@ void PortUI::draw(std::vector<std::uint8_t>& f,const Scene& scene) const {
    {"Frame rate cap","25 or 50 FPS in gameplay.","Game logic stays at 25 Hz."},
    {"Lighting quality","Quality: color and shadows.","Slower in busy scenes."},
    {"Health and mana","Show current / maximum","inside the two globes."},
-   {"Framebuffer output","On: use a worker thread.","Off: draw on one thread."}};
+   {"Uses both CPU cores","for smoother graphics."}};
   static_assert(std::size(descriptions)==option_count);
   const int top=210;
   rect(f,414,100,3,390,{80,67,45});rect(f,412,100+first*390/option_count,7,7*390/option_count,{199,179,119});
   rect(f,428,top,310,150,{137,112,70});rect(f,430,top+2,306,146,{15,13,11});
-  for(int line=0;line<3;++line)footer.draw_tinted(f,800,600,pal,444,top+15+line*34,descriptions[row][line],line?220:255,line?214:214,line?205:139);
+  for(int line=0;line<3;++line){
+   const auto description=descriptions[row][line];
+   if(!description.empty())footer.draw_tinted(f,800,600,pal,444,top+15+line*34,description,line?220:255,line?214:214,line?205:139);
+  }
  }
  rect(f,52,521,696,34,{0,0,0});
  const char* hint=options?"D-PAD: Select / change   B: Confirm   A: Back":"D-PAD: Select   B: Confirm   A: Back";

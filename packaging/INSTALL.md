@@ -1,6 +1,6 @@
 # Diablo II for Miyoo Mini — installation
 
-This port supports classic Diablo II: Lord of Destruction on Onion, single-player acts I–IV. Act V, multiplayer and cinematics are disabled. Diablo II: Resurrected files are not supported.
+This port uses classic Diablo II: Lord of Destruction game files on Onion. Acts I–IV are supported in single-player, and Act V is available for testing. Multiplayer and cinematics are disabled.
 
 ## 1. Prepare the card
 
