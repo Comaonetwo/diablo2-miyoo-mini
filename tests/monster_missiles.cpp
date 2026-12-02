@@ -257,6 +257,138 @@ static void check_special_attacks(GameData& data, Level& level) {
 }
 
 
+static void check_act5_combat(const GameData& data) {
+    Level arena;
+    arena.id = d2d::rules::level_ids::kWorldstoneChamber;
+    arena.ds1 = d2d::ds1::Map(64, 64, 0, 1);
+    arena.walk.resize(320 * 320);
+    arena.rooms.push_back({ .x = 0, .y = 0, .width = 64, .height = 64 });
+    Crowd crowd;
+    d2d::rules::Rng rng{185};
+    Foe player;
+    player.level = 85;
+    player.running = true;
+    std::vector<Missile> shots;
+    std::vector<Monster> born;
+    for (const int difficulty : {0, 1, 2}) {
+        auto imp = make_monster(data, data.monsters.row("imp1"), 20, 20, rng, difficulty);
+        bool teleported = false, fired = false;
+        player.x = 20.7f;
+        player.y = 20;
+        imp.hit_points = std::max(imp.stats.hit_points / 10, 1);
+        for (std::uint32_t tick = 1; tick <= 900 && !(teleported && fired); ++tick) {
+            const float dx = imp.unit.x, dy = imp.unit.y;
+            const int cast = imp.skill;
+            monster_update(data, arena, imp, {&player, 1}, rng, tick * 40, .04f, crowd, shots);
+            if (cast == data.skills.by_name.at("Imp Teleport") && std::hypot(imp.unit.x - dx, imp.unit.y - dy) > .3f) {
+                CHECK(!arena.unit_blocked(imp.unit.x, imp.unit.y, imp.unit.shape));
+                CHECK(std::hypot(imp.unit.x - player.x, imp.unit.y - player.y) >= .65f);
+                teleported = true;
+                imp.hit_points = imp.stats.hit_points;
+            }
+            if (teleported) {
+                player.x = imp.unit.x + 2.2f;
+                player.y = imp.unit.y;
+            }
+            fired |= std::ranges::any_of(shots, [](const auto& shot) { return shot.info->name == "impmiss21"; });
+            shots.clear();
+        }
+        CHECK(teleported && fired);
+
+        auto minion = make_monster(data, data.monsters.row("baalminion1"), 20, 20, rng, difficulty);
+        minion.stats.to_hit2 = 1 << 20;
+        player.x = 20.7f;
+        player.y = 20;
+        player.knocked_from.reset();
+        for (std::uint32_t tick = 1; tick <= 360 && !player.knocked_from; ++tick) {
+            monster_update(data, arena, minion, {&player, 1}, rng, tick * 40, .04f, crowd, shots);
+            player.melee_by.clear();
+            player.damaged_by.clear();
+        }
+        CHECK(minion.skill == data.skills.by_name.at("Smite") && player.knocked_from && player.stun_ticks > 0);
+
+        auto witch = make_monster(data, data.monsters.row("succubuswitch1"), 20, 20, rng, difficulty);
+        player.x = 22;
+        player.cursed = {};
+        bool bolt = false;
+        for (std::uint32_t tick = 1; tick <= 360 && !(player.cursed.skill >= 0 && bolt); ++tick) {
+            monster_update(data, arena, witch, {&player, 1}, rng, tick * 40, .04f, crowd, shots);
+            if (const auto* curse = data.skills.get(player.cursed.skill); curse && player.states.empty())
+                player.states.push_back(curse->auratarget);
+            bolt |= std::ranges::any_of(shots, [](const auto& shot) { return shot.info->name == "succubusmiss"; });
+            shots.clear();
+        }
+        CHECK(bolt && player.cursed.skill >= 0);
+        player.states.clear();
+
+        std::vector<Monster> pack;
+        pack.reserve(16);
+        pack.push_back(make_monster(data, data.monsters.row("baalcrab"), 20, 20, rng, difficulty));
+        auto& baal = pack.front();
+        baal.id = 1;
+        baal.hit_points /= 2;
+        bool nova = false, inferno = false, cold = false, clone = false, tentacles = false;
+        for (std::uint32_t tick = 1; tick <= 1600 && !(nova && inferno && cold && clone && tentacles); ++tick) {
+            player.x = baal.unit.x + 2;
+            player.y = baal.unit.y;
+            monster_update(data, arena, baal, {&player, 1}, rng, tick * 40, .04f, crowd, shots, pack, &born);
+            for (const auto& shot : shots) {
+                nova |= shot.info->name == "baal nova";
+                inferno |= shot.info->name == "baal inferno";
+                if (shot.info->name == "baal cold maker") {
+                    CHECK(shot.sub && shot.sub->name == "baal cold trail");
+                    cold = true;
+                }
+            }
+            shots.clear();
+            for (auto& actor : born) {
+                CHECK(actor.stats.exp == 0 && actor.ai_command == baal.id);
+                if (actor.type == data.monsters.row("baalclone")) clone = true;
+                else tentacles = true;
+                if (pack.size() < pack.capacity()) pack.push_back(std::move(actor));
+            }
+            born.clear();
+        }
+        CHECK(nova && inferno && cold && clone && tentacles);
+        baal.hit_points = 0;
+        for (std::size_t n = 1; n < pack.size(); ++n) {
+            auto& child = pack[n];
+            monster_update(data, arena, child, {&player, 1}, rng, 64040, .04f, crowd, shots, pack);
+            CHECK(!child.alive() && child.mode == "DT");
+        }
+    }
+
+    const auto reach = [&](float, float) { return std::vector<std::array<int, 4>>{{0, 0, 320, 320}}; };
+    const auto no_friendly_hit = [](const Missile&) { return false; };
+    const auto owner_alive = [](int) { return true; };
+    player.x = 20;
+    player.y = 20;
+    const auto& beam = data.missiles.at("baal inferno");
+    CHECK(beam.hit_func == 55 && beam.hit_par1 == 50);
+    for (int attempt = 0; attempt < 20 && player.mana_drained == 0; ++attempt) {
+        Missile shot{ .info = &beam, .x = player.x, .y = player.y, .born = 100, .dies = 500 };
+        shot.src.level = 85;
+        shot.src.to_hit = 1 << 20;
+        player.mana_remaining = 100 << 8;
+        shots = {std::move(shot)};
+        missiles_update(arena, shots, {&player, 1}, rng, 340, reach, no_friendly_hit, owner_alive);
+    }
+    CHECK(player.mana_drained == (50 << 8) && player.mana_remaining == (50 << 8));
+
+    player.x = 50;
+    player.y = 50;
+    const auto& maker = data.missiles.at("baal cold maker");
+    const auto& trail = data.missiles.at(maker.sub);
+    Missile wave{ .info = &maker, .x = 20, .y = 20, .velocity_x = missile_speed(maker, 1), .born = 100, .dies = 500 };
+    wave.sub = &trail;
+    shots = {std::move(wave)};
+    for (std::uint32_t t = 140; t < 340 && shots.size() < 3; t += 40)
+        missiles_update(arena, shots, {&player, 1}, rng, t, reach, no_friendly_hit, owner_alive);
+    CHECK(shots.size() >= 3 && shots[1].info == &trail && shots[2].info == &trail);
+    CHECK(shots[1].velocity_y * shots[2].velocity_y < 0 && shots[1].struck == shots[2].struck);
+    std::puts("PASS Act V Imp teleport and bolts, Minion Smite, witch curse, and Baal spells and summons on all difficulties");
+}
+
 int main(int argc,char**argv)try{
  if(argc<2)return 0;setenv("D2D_SERIAL_LOADING","1",1);auto data=load_game_data(argv[1],std::filesystem::path(argv[1])/"LODPatch_114d.exe",3,false);CHECK(data);auto& d=*data;d2d::rules::Rng rng{3};
  Level a;a.id=37;a.ds1=d2d::ds1::Map(64,64,0,1);a.walk.resize(320*320);Crowd crowd;int poison_shots=0,other_shots=0;
@@ -266,6 +398,7 @@ int main(int argc,char**argv)try{
  check_catapult(d,a);
  check_vulture_and_death(d,a);
  check_special_attacks(d,a);
+ check_act5_combat(d);
  for(std::size_t type=0;type<d.monsters.types.size();++type){const auto& info=d.monsters.types[type];if(d.mon_npc[type].hc_idx>=410)continue;
   for(int diff=0;diff<3;++diff)for(auto pair:{std::pair{info.miss_a1,"A1"},std::pair{info.miss_a2,"A2"},std::pair{info.miss_c,"SC"},std::pair{info.miss_s1,"S1"}}){
    const auto it=d.missiles.find(pair.first);if(it==d.missiles.end()||!it->second.skill.empty())continue;
