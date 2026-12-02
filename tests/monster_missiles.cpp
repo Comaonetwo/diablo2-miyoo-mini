@@ -389,6 +389,89 @@ static void check_act5_combat(const GameData& data) {
     std::puts("PASS Act V Imp teleport and bolts, Minion Smite, witch curse, and Baal spells and summons on all difficulties");
 }
 
+static void check_siege_and_overseer(const GameData& data, Level& level) {
+    d2d::rules::Rng rng{38};
+    Crowd crowd;
+    Foe player;
+    player.x = 20;
+    player.y = 22;
+    std::vector<Missile> shots;
+
+    for (const char* engine : {"barricadetower", "siegebeast1"}) {
+        std::array pack{make_monster(data, data.monsters.row("imp1"), 20, 20, rng, 0),
+                        make_monster(data, data.monsters.row(engine), 22, 20, rng, 0)};
+        auto& [imp, mount] = pack;
+        imp.id = 1;
+        mount.id = 2;
+        std::uint32_t now = 40;
+        for (; now < 3200 && imp.siege_link < 0; now += 40)
+            monster_update(data, level, imp, {&player, 1}, rng, now, .04f, crowd, shots, pack);
+        CHECK(imp.siege_link == mount.id && mount.siege_link == imp.id && !imp.targetable());
+        CHECK(imp.unit.x == mount.unit.x && imp.unit.y == mount.unit.y);
+        mount.unit.x += .4f;
+        bool fireball = false, inferno = false;
+        for (; now < 50000 && !(fireball && inferno); now += 40) {
+            monster_update(data, level, imp, {&player, 1}, rng, now, .04f, crowd, shots, pack);
+            for (const auto& shot : shots) {
+                fireball |= shot.info->name == "impfireball";
+                inferno |= shot.info->name == "impinfernoflame1";
+            }
+            shots.clear();
+        }
+        CHECK(imp.unit.x == mount.unit.x && fireball && inferno);
+        mount.hit_points = 0;
+        monster_update(data, level, imp, {&player, 1}, rng, now, .04f, crowd, shots, pack);
+        CHECK(imp.siege_link == -1 && mount.siege_link == -1 && imp.targetable());
+        CHECK(!level.unit_blocked(imp.unit.x, imp.unit.y, imp.unit.shape));
+    }
+
+    World world(&data, -1, -1);
+    auto& pack = world.fight.monsters;
+    pack.push_back(make_monster(data, data.monsters.row("overseer1"), 20, 20, rng, 0));
+    pack.push_back(make_monster(data, data.monsters.row("minion1"), 22, 20, rng, 0));
+    auto& overseer = pack[0];
+    auto& ally = pack[1];
+    ally.id = 2;
+    ally.hit_points = std::max(ally.stats.hit_points / 4, 1);
+    player.x = 23;
+    player.y = 21;
+    std::optional<Missile> heal;
+    bool whip = false;
+    std::uint32_t now = 40;
+    for (; now < 22000 && !(heal && whip); now += 40) {
+        monster_update(data, level, overseer, {&player, 1}, rng, now, .04f, crowd, shots, pack);
+        for (const auto& shot : shots) {
+            if (shot.info->name != "healing vortex") continue;
+            CHECK(shot.info->hit_func == 43 && shot.friendly && shot.target_id == ally.id);
+            heal = shot;
+        }
+        shots.clear();
+        whip |= ally.frenzy.skill == data.skills.by_name.at("Overseer Whip");
+    }
+    CHECK(heal && whip);
+    world.fight.monster_states(now);
+    CHECK(ally.speed_pct > 0 && ally.anim_pct > 0);
+    world.fight.monster_states(ally.frenzy.until);
+    CHECK(ally.speed_pct == 0 && ally.anim_pct == 0);
+
+    auto& fight = world.fight;
+    world.level = fight.mon_level = &level;
+    world.player.x = world.player.y = 25;
+    using namespace d2d::d2s;
+    world.character.stats.values[kLife] = world.character.stats.values[kMaxLife] = 1000 << 8;
+    const int ally_life = ally.hit_points;
+    ally.next_act = overseer.next_act = now + 2000;
+    heal->x = ally.unit.x;
+    heal->y = ally.unit.y;
+    heal->velocity_x = heal->velocity_y = 0;
+    heal->dies = now + 100;
+    fight.missiles = {std::move(*heal)};
+    fight.world(true, now, .04f, crowd);
+    CHECK(ally.hit_points > ally_life && ally.hit_points <= ally.stats.hit_points && fight.missiles.empty());
+    CHECK(world.character.stats.values[kLife] == (1000 << 8));
+    std::puts("PASS Imps mount both siege actors, fire, and dismount; Overseer heals allies and applies timed bloodlust");
+}
+
 int main(int argc,char**argv)try{
  if(argc<2)return 0;setenv("D2D_SERIAL_LOADING","1",1);auto data=load_game_data(argv[1],std::filesystem::path(argv[1])/"LODPatch_114d.exe",3,false);CHECK(data);auto& d=*data;d2d::rules::Rng rng{3};
  Level a;a.id=37;a.ds1=d2d::ds1::Map(64,64,0,1);a.walk.resize(320*320);Crowd crowd;int poison_shots=0,other_shots=0;
@@ -399,6 +482,7 @@ int main(int argc,char**argv)try{
  check_vulture_and_death(d,a);
  check_special_attacks(d,a);
  check_act5_combat(d);
+ check_siege_and_overseer(d,a);
  for(std::size_t type=0;type<d.monsters.types.size();++type){const auto& info=d.monsters.types[type];if(d.mon_npc[type].hc_idx>=410)continue;
   for(int diff=0;diff<3;++diff)for(auto pair:{std::pair{info.miss_a1,"A1"},std::pair{info.miss_a2,"A2"},std::pair{info.miss_c,"SC"},std::pair{info.miss_s1,"S1"}}){
    const auto it=d.missiles.find(pair.first);if(it==d.missiles.end()||!it->second.skill.empty())continue;
