@@ -295,6 +295,37 @@ static void check_act5_combat(const GameData& data) {
         }
         CHECK(teleported && fired);
 
+        {
+            std::array pack{make_monster(data, data.monsters.row("nihlathakboss"), 20, 20, rng, difficulty),
+                            make_monster(data, data.monsters.row("zombie1"), 24, 20, rng, difficulty)};
+            auto& [boss, corpse] = pack;
+            boss.id = 500;
+            corpse.hit_points = 0;
+            corpse.mode = "DD";
+            corpse.stats.hit_points = 1000;
+            Foe near, outside, immune;
+            near.x = immune.x = corpse.unit.x;
+            near.y = immune.y = outside.y = corpse.unit.y;
+            outside.x = 48;
+            immune.fighter.dr_pct = 100;
+            immune.fighter.res[0] = 100;
+            std::array foes{near, outside, immune};
+            bool blew_up = false;
+            for (std::uint32_t frame = 1; frame <= 400 && !blew_up; ++frame) {
+                monster_update(data, arena, boss, foes, rng, frame * 40, .04f, crowd, shots, pack);
+                blew_up = corpse.corpse_used;
+                shots.clear();
+            }
+            CHECK(blew_up && foes[0].physical > 0 && foes[0].elemental > 0);
+            CHECK(foes[1].damage == 0 && foes[2].damage == 0);
+            const int damage = foes[0].damage;
+            for (std::uint32_t frame = 401; frame <= 500; ++frame) {
+                monster_update(data, arena, boss, foes, rng, frame * 40, .04f, crowd, shots, pack);
+                shots.clear();
+            }
+            CHECK(foes[0].damage == damage);
+        }
+
         auto minion = make_monster(data, data.monsters.row("baalminion1"), 20, 20, rng, difficulty);
         minion.stats.to_hit2 = 1 << 20;
         player.x = 20.7f;
@@ -386,7 +417,7 @@ static void check_act5_combat(const GameData& data) {
         missiles_update(arena, shots, {&player, 1}, rng, t, reach, no_friendly_hit, owner_alive);
     CHECK(shots.size() >= 3 && shots[1].info == &trail && shots[2].info == &trail);
     CHECK(shots[1].velocity_y * shots[2].velocity_y < 0 && shots[1].struck == shots[2].struck);
-    std::puts("PASS Act V Imp teleport and bolts, Minion Smite, witch curse, and Baal spells and summons on all difficulties");
+    std::puts("PASS Act V Imp teleport and bolts, Minion Smite, witch curse, Nihlathak corpse explosions and Baal spells and summons on all difficulties");
 }
 
 static void check_siege_and_overseer(const GameData& data, Level& level) {

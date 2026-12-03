@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <character_store.hpp>
+#include <d2s_write.hpp>
 #include <gamedata_load.hpp>
 #include <world.hpp>
 #include <sys/resource.h>
@@ -63,10 +64,13 @@ static void check_town_portal(World& w, const Level* field, const Level* town, b
     item.id = item_id;
     item.code = tome ? "tbk" : "tsc";
     item.quantity = tome ? 2 : 0;
+    item.location = d2d::d2s::item_location::kStored;
+    item.panel = d2d::d2s::item_panel::kInventory;
     w.character.items.push_back(item);
 
     w.fight.monsters.clear();
-    w.tick({cmd::UseItem{item_id}}, cast_at, cast_at - 40);
+    if (tome) w.tick({cmd::UseSkill{220, start_x, start_y}}, cast_at, cast_at - 40);
+    else w.tick({cmd::UseItem{item_id}}, cast_at, cast_at - 40);
     for (unsigned t = cast_at + 40; t < cast_at + 2400 && !w.portal[0].level; t += 40) {
         w.fight.monsters.clear();
         w.tick({}, t, t - 40);
@@ -87,6 +91,244 @@ static void check_town_portal(World& w, const Level* field, const Level* town, b
     w.tick({cmd::Interact{-2001}}, 15540, 15500);
     CHECK(w.level == field);
     CHECK(!w.portal[0].level && !w.portal[1].level);
+}
+
+static void check_anya(GameData& data, const Character& character) {
+    namespace rules = d2d::rules;
+    using namespace rules::level_ids;
+    World w(&data, -1, -1);
+    w.character = character;
+    w.character.header.quests = {};
+    w.character.items.clear();
+    const auto* river = data.level(kFrozenRiver);
+    const auto* town = data.level(kHarrogath);
+    CHECK(river && town);
+    const auto marker = std::ranges::find_if(river->units, [](const auto& unit) {
+        return unit.type == rules::unit_type::kObject && unit.id == rules::object_ids::kAnyaRiverMarker;
+    });
+    CHECK(marker != river->units.end());
+    const float x = (float(marker->x) + .5f) / 5, y = (float(marker->y) + .5f) / 5;
+    w.arrive(river, x, y, "Anya test");
+    const auto frozen = std::ranges::find(river->npcs, rules::object_ids::kFrozenAnya, &Npc::object_id);
+    CHECK(frozen != river->npcs.end() && !frozen->name.empty());
+    const int ice = int(frozen - river->npcs.begin());
+    CHECK(!w.npc_states[ice].hidden);
+    auto interact = [&](int npc, unsigned t) {
+        const auto at = w.level->npcs[std::size_t(npc)];
+        std::tie(w.player.x, w.player.y) = w.level->nearest_free(at.x, at.y);
+        w.fight.monsters.clear();
+        w.tick({cmd::Interact{npc}}, t, t - 40);
+    };
+    interact(ice, 20000);
+    CHECK(rules::quest::bit(w.quests(), rules::kPrisonOfIceQuest, rules::kPrisonOfIceFound));
+    CHECK(!rules::anya_rescued(w.quests()));
+
+    w.arrive(town, town->start.first, town->start.second, "Malah test");
+    const auto malah_it = std::ranges::find(town->npcs, rules::monster_ids::kMalah, &Npc::hc_idx);
+    CHECK(malah_it != town->npcs.end());
+    const int malah = int(malah_it - town->npcs.begin());
+    interact(malah, 20100);
+    w.tick({cmd::QuestMessage{malah, 20127}}, 20140, 20100);
+    CHECK(w.carries("ice"));
+    w.tick({cmd::QuestMessage{malah, 20127}}, 20180, 20140);
+    CHECK(std::ranges::count(w.character.items, std::string("ice"), &d2d::d2s::Item::code) == 1);
+    w.arrive(river, x, y, "thaw Anya test");
+    interact(ice, 20220);
+    CHECK(!w.carries("ice") && rules::anya_rescued(w.quests()) && w.npc_states[ice].hidden);
+
+    w.arrive(town, town->start.first, town->start.second, "Anya town test");
+    interact(malah, 20260);
+    w.tick({cmd::QuestMessage{malah, 20132}}, 20300, 20260);
+    CHECK(w.carries("tr2"));
+    const int scroll = std::ranges::find(w.character.items, std::string("tr2"), &d2d::d2s::Item::code)->id;
+    w.tick({cmd::UseItem{scroll}}, 20340, 20300);
+    CHECK(!w.carries("tr2"));
+    CHECK(rules::prison_of_ice_resistance(w.character.header.quests) == 10);
+
+    const auto town_marker = std::ranges::find_if(town->units, [](const auto& unit) {
+        return unit.type == rules::unit_type::kObject && unit.id == rules::object_ids::kAnyaTownMarker;
+    });
+    CHECK(town_marker != town->units.end());
+    w.arrive(town, (float(town_marker->x) + .5f) / 5, (float(town_marker->y) + .5f) / 5, "Anya's shop test");
+    const auto anya_it = std::ranges::find(town->npcs, rules::monster_ids::kAnya, &Npc::hc_idx);
+    CHECK(anya_it != town->npcs.end());
+    const int anya = int(anya_it - town->npcs.begin());
+    const float anya_x = anya_it->x, anya_y = anya_it->y;
+    CHECK(!w.npc_states[anya].hidden);
+    interact(anya, 20380);
+    w.tick({cmd::QuestMessage{anya, 20136}}, 20420, 20380);
+    CHECK(rules::quest::bit(w.quests(), rules::kPrisonOfIceQuest, 0));
+    CHECK(w.character.items.size() == 1 && w.character.items.front().quality == 6);
+    w.tick({cmd::QuestMessage{anya, 20136}}, 20460, 20420);
+    CHECK(w.character.items.size() == 1);
+
+    w.tick({cmd::QuestMessage{anya, 20137}}, 20500, 20460);
+    const auto entry = w.portal[World::kAnyaPortal];
+    CHECK(entry.level == town);
+    CHECK(w.portal[World::kAnyaPortal + 1].level->id == kNihlathaksTemple);
+    w.player.x = entry.x; w.player.y = entry.y;
+    w.tick({cmd::Interact{-2000 - World::kAnyaPortal}}, 20540, 20500);
+    CHECK(w.level->id == kNihlathaksTemple);
+    w.tick({cmd::Interact{-2001 - World::kAnyaPortal}}, 20580, 20540);
+    CHECK(w.level == town);
+    const auto* halls = data.level(kHallsOfVaught);
+    const auto boss_marker = std::ranges::find_if(halls->units, [](const auto& unit) {
+        return unit.type == rules::unit_type::kObject && unit.id == rules::object_ids::kNihlathakDungeonMarker;
+    });
+    CHECK(boss_marker != halls->units.end());
+    w.arrive(halls, (float(boss_marker->x) + .5f) / 5, (float(boss_marker->y) + .5f) / 5, "Nihlathak test");
+    w.tick({}, 20620, 20580);
+    const int type = data.monsters.row("nihlathakboss");
+    const auto boss = std::ranges::find(w.fight.monsters, type, &Monster::type);
+    CHECK(boss != w.fight.monsters.end() && boss->super >= 0 && boss->alive());
+    const auto boss_index = std::size_t(boss - w.fight.monsters.begin());
+    const auto old_id = boss->id;
+    w.fight.land(boss_index, {.hit = true, .damage = boss->hit_points + 1}, false, 20640);
+    w.tick({}, 20660, 20620);
+    CHECK(rules::quest::bit(w.quests(), rules::kBetrayalOfHarrogathQuest, 1));
+    CHECK(std::ranges::count(w.fight.monsters,old_id,&Monster::id) == 1);
+    w.arrive(town, anya_x, anya_y, "Anya personalization");
+    w.held = w.character.items.front();
+    w.character.items.clear();
+    const int quality = w.held->quality;
+    w.tick({cmd::Imbue{anya}}, 20700, 20660);
+    CHECK(w.held && w.held->personalized && w.held->owner == w.character.header.name && w.held->quality == quality);
+    CHECK(rules::quest::bit(w.quests(), rules::kBetrayalOfHarrogathQuest, 0));
+    CHECK(!rules::quest::bit(w.quests(), rules::kBetrayalOfHarrogathQuest, 1));
+    const auto bytes = d2d::d2s::write_save({}, w.character.header, w.character.stats, {*w.held}, *data.item_tables);
+    const auto loaded = d2d::d2s::parse_items(bytes, *data.item_tables);
+    CHECK(loaded.size() == 1 && loaded.front().personalized && loaded.front().owner == w.character.header.name);
+    CHECK(rules::quest::bit(d2d::d2s::parse_header(bytes).quests[0], rules::kBetrayalOfHarrogathQuest, 0));
+    std::puts("PASS Anya rescue, both rewards, Temple portals, Nihlathak quest kill and personalized item save/reload");
+}
+
+static void check_early_act5(GameData& data, const Character& character) {
+    namespace rules = d2d::rules;
+    using namespace rules::level_ids;
+    World w(&data, -1, -1);
+    w.character = character;
+    w.character.header.quests = {};
+    w.character.items.clear();
+    auto visit = [&](const Level* level, int x, int y) {
+        w.arrive(level, (float(x) + .5f) / 5, (float(y) + .5f) / 5, "early Act V test");
+    };
+    auto kill = [&](std::size_t idx, unsigned at) {
+        w.fight.land(idx, {.hit = true, .damage = w.fight.monsters[idx].hit_points + 1}, false, at);
+        w.tick({}, at + 40, at);
+    };
+    const Level* field = data.level(kBloodyFoothills);
+    const Level* town = data.level(kHarrogath);
+    const auto shenk_marker = std::ranges::find_if(field->units, [&](const auto& unit) {
+        return unit.type == rules::unit_type::kMonster && unit.id == int(data.mon_bin.size()) + 42;
+    });
+    CHECK(shenk_marker != field->units.end());
+    visit(field, shenk_marker->x, shenk_marker->y);
+    const auto shenk = std::ranges::find(w.fight.monsters, 42, &Monster::super);
+    CHECK(shenk != w.fight.monsters.end() && shenk->alive());
+    kill(std::size_t(shenk - w.fight.monsters.begin()), 30000);
+    CHECK(rules::quest::bit(w.quests(), rules::kSiegeOnHarrogathQuest, 1));
+
+    w.arrive(town, town->start.first, town->start.second, "Harrogath services");
+    const auto larzuk = std::ranges::find(town->npcs, rules::monster_ids::kLarzuk, &Npc::hc_idx);
+    CHECK(larzuk != town->npcs.end());
+    w.held = d2d::d2s::Item{.code = "crs", .quality = 2, .ilvl = 30};
+    w.tick({cmd::Imbue{int(larzuk - town->npcs.begin())}}, 30080, 30040);
+    CHECK(w.held->socketed && w.held->sockets == 4);
+    CHECK(rules::quest::bit(w.quests(), rules::kSiegeOnHarrogathQuest, 0));
+    w.held.reset();
+
+    const Level* highlands = data.level(kFrigidHighlands);
+    std::vector<std::pair<int, int>> cages;
+    for (const auto& unit : highlands->units)
+        if (unit.type == rules::unit_type::kObject && unit.id == rules::object_ids::kCagedBarbarians) cages.emplace_back(unit.x, unit.y);
+    CHECK(cages.size() == 3);
+    const int prisoner_type = data.monsters.row("act5pow");
+    const int door_type = data.monsters.row("prisondoor");
+    unsigned tick = 31000;
+    for (const auto [x, y] : cages) {
+        visit(highlands, x, y);
+        w.tick({}, tick, tick - 40);
+        const auto prison = std::ranges::find_if(w.barbarian_prisons, [&](const auto& p) {
+            return std::abs(p.x - float(x) / 5) <= .15f && std::abs(p.y - float(y) / 5) <= .15f;
+        });
+        CHECK(prison != w.barbarian_prisons.end() && prison->spawned);
+        for (const int id : prison->prisoners) {
+            const int index = w.fight.monster_index(id);
+            CHECK(index >= 0);
+            const auto& prisoner = w.fight.monsters[std::size_t(index)];
+            CHECK(prisoner.type == prisoner_type && prisoner.alive() && prisoner.align == 2);
+        }
+        auto distance = [&](const Monster& m) {
+            return m.type == door_type && m.alive() ? std::hypot(m.unit.x - prison->x, m.unit.y - prison->y) : 1000.f;
+        };
+        const auto door = std::ranges::min_element(w.fight.monsters, {}, distance);
+        CHECK(door != w.fight.monsters.end() && distance(*door) < 7);
+        kill(std::size_t(door - w.fight.monsters.begin()), tick + 40);
+        CHECK(prison->opened_at);
+        for (unsigned t = tick + 120; t <= tick + 6200 && !prison->rescued; t += 40) w.tick({}, t, t - 40);
+        CHECK(prison->rescued);
+        tick += 6400;
+    }
+    CHECK(rules::quest::bit(w.quests(), rules::kRescueBarbariansQuest, 1));
+    w.arrive(town, town->start.first, town->start.second, "Qual-Kehk rewards");
+    const auto general = std::ranges::find(town->npcs, rules::monster_ids::kQualKehk, &Npc::hc_idx);
+    CHECK(general != town->npcs.end());
+    const int general_index = int(general - town->npcs.begin());
+    std::tie(w.player.x, w.player.y) = town->nearest_free(general->x, general->y);
+    CHECK(rules::quest::bit(w.quests(), rules::kRescueBarbariansQuest, 1));
+    CHECK(std::ranges::contains(w.quest_talk(general->hc_idx, false), 20110, &rules::QuestMsg::string));
+    CHECK(!w.fight.dead());
+    w.tick({cmd::Interact{general_index}}, tick, tick - 40);
+    w.tick({cmd::QuestMessage{general_index, 20110}}, tick + 40, tick);
+    CHECK(rules::quest::bit(w.quests(), rules::kRescueBarbariansQuest, 0));
+    for (const auto* code : {"r07", "r08", "r09"}) CHECK(w.carries(code));
+    std::puts("PASS Shenk, Larzuk sockets, and all three groups of prisoners with Qual-Kehk rewards");
+}
+
+static void check_ancients(GameData& data, const Character& character) {
+    namespace rules = d2d::rules;
+    using namespace rules::level_ids;
+    World w(&data, -1, -1);
+    w.character = character;
+    w.character.header.quests = {};
+    w.character.stats.values[d2d::d2s::kExp] = data.exp_next[29];
+    w.character.stats.values[d2d::d2s::kLevel] = 19;
+    const auto* summit = data.level(kArreatSummit);
+    CHECK(summit);
+    w.arrive(summit, 9.7f, 15.7f, "Ancients test");
+    const auto altar = std::ranges::find(summit->npcs, rules::operate_fn::kAncientsAltar, &Npc::operate_fn);
+    const auto door = std::ranges::find(summit->npcs, rules::operate_fn::kAncientsDoor, &Npc::operate_fn);
+    CHECK(altar != summit->npcs.end() && door != summit->npcs.end() && !altar->name.empty());
+    const int altar_id = int(altar - summit->npcs.begin()), door_id = int(door - summit->npcs.begin());
+    auto operate = [&](int id, unsigned tick) {
+        const auto& npc = summit->npcs[std::size_t(id)];
+        std::tie(w.player.x, w.player.y) = summit->nearest_free(npc.x, npc.y);
+        w.tick({cmd::Interact{id}}, tick, tick - 40);
+    };
+    operate(door_id, 23000);
+    CHECK(w.level == summit);
+    operate(altar_id, 23040);
+    CHECK(w.ancients_alive == 0);
+    w.character.stats.values[d2d::d2s::kLevel] = 30;
+    operate(altar_id, 23080);
+    CHECK(w.ancients_alive == 7);
+    const auto first_attempt = w.ancient_ids;
+    w.open_portal(23120);
+    CHECK(w.portal[1].level && w.ancients_alive == 0);
+    operate(altar_id, 23160);
+    CHECK(w.ancients_alive == 7 && w.ancient_ids != first_attempt && !w.portal[0].level);
+    const auto xp_before = w.character.stats.get(d2d::d2s::kExp);
+    for (const int id : w.ancient_ids) {
+        const auto monster = std::ranges::find(w.fight.monsters, id, &Monster::id);
+        CHECK(monster != w.fight.monsters.end() && monster->alive());
+        w.fight.land(std::size_t(monster - w.fight.monsters.begin()), {.hit = true, .damage = monster->hit_points + 1}, false, 23180);
+    }
+    w.tick({}, 23200, 23160);
+    CHECK(w.ancients_alive == 0 && rules::quest::bit(w.quests(), rules::kRiteOfPassageQuest, 0));
+    CHECK(w.character.stats.get(d2d::d2s::kExp) > xp_before);
+    operate(door_id, 23240);
+    CHECK(w.level->id == kWorldstoneKeepLevel1);
+    std::puts("PASS Ancients level gate, encounter reset, experience and passage to Worldstone Keep");
 }
 
 int main(int argc, char** argv) try {
@@ -294,7 +536,8 @@ int main(int argc, char** argv) try {
         CHECK(w.act() == 0);
         const int camp_wp = find_wp_npc(*w.level);
         CHECK(camp_wp >= 0);
-        w.tick({cmd::Waypoint{camp_wp, d2d::rules::level_ids::kHarrogath}}, 33000, 32960);
+        // A return immediately after arrival must work in the offline port.
+        w.tick({cmd::Waypoint{camp_wp, d2d::rules::level_ids::kHarrogath}}, 22040, 22000);
         CHECK(w.level && w.level->id == d2d::rules::level_ids::kHarrogath);
         CHECK(w.act() == 4);
         CHECK(!w.level->unit_blocked(w.player.x, w.player.y));
@@ -347,7 +590,8 @@ int main(int argc, char** argv) try {
         for (int quest_id = kFirstAct5Quest; quest_id < kEveOfDestructionQuest; ++quest_id) {
             QuestBits flags{};
             quest::set(flags, quest_id, 1);
-            CHECK(quest_text(flags, quest_id, {}).shown == 2);
+            const int pending = quest_id == kRiteOfPassageQuest ? 2 : 3;
+            CHECK(quest_text(flags, quest_id, {}).shown == pending);
             quest::set(flags, quest_id, 0);
             CHECK(quest_text(flags, quest_id, {}).shown == 0);
             quest::set(flags, quest_id, 12);
@@ -366,6 +610,9 @@ int main(int argc, char** argv) try {
         CHECK(reloaded.carries("tr2"));
         CHECK(prison_of_ice_resistance(reloaded.character.header.quests) == 20);
         std::puts("PASS legacy quest flags, completed journal entries, and one-time resistance rewards");
+        check_anya(*d, reloaded.character);
+        check_early_act5(*d, reloaded.character);
+        check_ancients(*d, reloaded.character);
         std::printf("PASS seed=%u save & reload -> Harrogath at (%.1f, %.1f)\n", seed, reloaded.player.x, reloaded.player.y);
     }
 

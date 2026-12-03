@@ -88,7 +88,7 @@ Open **MENU → Options** to adjust the port for your screen and preferred contr
 The single-player port supports procedural maps, difficulty progression, the Horadric Cube, and mercenaries. Multiplayer and cinematics are disabled.
 
 - Heavy scenes can still have frame drops and loading pauses.
-- Act V is experimental. The route reaches Baal. Side quests, rewards, and compatibility with older saves still need more playtesting.
+- Act V is experimental. The route reaches Baal. This release restores additional side-quest rewards and NPC interactions. Further playtesting is needed across difficulties and older saves.
 - Damage tooltips for multi-hit skills generally show the primary hit or projectile. Some timing, rounding, and tooltip details differ from classic LoD.
 - Self-repair and refill timers restart after reloading. Rabies spreads in local pulses.
 

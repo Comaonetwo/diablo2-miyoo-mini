@@ -59,6 +59,35 @@ static bool has_warp_to(const Level& level, int dest) {
     return false;
 }
 
+static void check_side_portals(GameData& data) {
+    using namespace d2d::rules::level_ids;
+    constexpr std::array routes{std::pair{kFrigidHighlands, kAbaddon},
+                                std::pair{kArreatPlateau, kPitOfAcheron},
+                                std::pair{kFrozenTundra, kInfernalPit}};
+    for (const auto [outdoors, dungeon] : routes) {
+        World w(&data, -1, -1);
+        w.character.header.status = 0x20;
+        w.character.stats.values[d2d::d2s::kLife] = w.character.stats.values[d2d::d2s::kMaxLife] = 256000;
+        const auto* source = data.level(outdoors);
+        CHECK(source && source->side_portal_spot.first >= 0);
+        w.arrive(source, source->side_portal_spot.first, source->side_portal_spot.second, "side portal test");
+        w.fight.monsters.clear();
+        w.tick({}, 1000, 960);
+        CHECK(!data.levels.contains(dungeon));
+        const auto view = w.view();
+        const auto gate = std::ranges::find(view.portals, dungeon, &View::Portal::destination);
+        CHECK(gate != view.portals.end());
+        CHECK(source->inside(gate->x, gate->y) && !source->unit_blocked(gate->x, gate->y));
+        CHECK(std::hypot(w.player.x - gate->x, w.player.y - gate->y) < 2.f);
+        w.tick({cmd::Interact{-2000 - gate->which}}, 1040, 1000);
+        CHECK(w.level->id == dungeon);
+        CHECK(w.level->inside(w.player.x, w.player.y) && !w.level->unit_blocked(w.player.x, w.player.y));
+        w.tick({cmd::Interact{-2000 - (gate->which ^ 1)}}, 1080, 1040);
+        CHECK(w.level == source);
+    }
+    std::puts("PASS Abaddon, Pit of Acheron and Infernal Pit portal round trips");
+}
+
 int main(int argc, char** argv) try {
     if (argc < 2) { std::puts("SKIP: owner archives required"); return 0; }
     setenv("D2D_SERIAL_LOADING", "1", 1);
@@ -69,6 +98,7 @@ int main(int argc, char** argv) try {
     for (unsigned seed : {3u, 7u, 12345u}) {
         if (argc > 2 && seed != 3u) continue;
         set_map_seed(*d, seed, 0, true);
+        check_side_portals(*d);
 
         // 1. Every Act V level (109..132) builds cleanly with tiles, rooms,
         //    walkable cells, and the palette from Levels.txt (Pal).
@@ -77,6 +107,7 @@ int main(int argc, char** argv) try {
             CHECK(lvl);
             CHECK(!lvl->dt1s.empty());
             CHECK(!lvl->rooms.empty());
+            lvl->picks.restore();
             CHECK(!lvl->picks.values.empty());
             const int expected_pal = (id >= 125 && id <= 127) ? 3 : 4;
             CHECK(lvl->pal == expected_pal);

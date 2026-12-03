@@ -5,6 +5,7 @@
 #include <gamedata_load.hpp>
 #include <item_text.hpp>
 #include <cstdio>
+#include <map>
 #include <chrono>
 #include <algorithm>
 #include <stdexcept>
@@ -340,8 +341,88 @@ static void portal_lifecycle_test(GameData& data){
  w.portal[0]={};w.take_portal=1;w.player.x=w.portal[1].x;w.player.y=w.portal[1].y;w.use_portal(2000);CHECK(w.level==town&&w.take_portal==-1);
  std::puts("PASS portal lifecycle: scroll round trip closes pair, permanent pairs survive, missing endpoint rejected");
 }
+static void quest_object_use_test(GameData& data) {
+    World w(&data, -1, -1);
+    w.character.stats.values[kLevel] = 30;
+    w.character.stats.values[kLife] = w.character.stats.values[kMaxLife] = 25600;
+    const auto* tristram = data.level(rule::CainQuest::kTristram);
+    CHECK(tristram);
+    const auto marker = std::ranges::find(tristram->units, 268, &d2d::drlg::Unit::id);
+    CHECK(marker != tristram->units.end());
+    w.arrive(tristram, (float(marker->x) + .5f) / 5, (float(marker->y) + .5f) / 5, "Wirt test");
+    const auto body = std::ranges::find(tristram->npcs, rule::operate_fn::kWirtsBody, &Npc::operate_fn);
+    CHECK(body != tristram->npcs.end());
+    const int id = int(body - tristram->npcs.begin());
+    w.fight.monsters.clear();
+    w.tick({cmd::Interact{id}}, 1000, 960);
+    CHECK(std::ranges::count_if(w.loot.ground, [](const auto& ground) { return ground.item.code == "leg"; }) == 1);
+    const auto drops = w.loot.ground.size();
+    CHECK(drops >= 11 && drops <= 20);
+    w.operate(id, 1040);
+    CHECK(w.loot.ground.size() == drops);
+    const auto leg = std::ranges::find_if(w.loot.ground, [](const auto& ground) { return ground.item.code == "leg"; });
+    w.loot.take(std::size_t(leg - w.loot.ground.begin()));
+    CHECK(w.carries("leg"));
+
+    Level arena;
+    arena.id = 2;
+    arena.ds1 = d2d::ds1::Map(64, 64, 0, 1);
+    arena.walk.resize(320 * 320);
+    arena.npcs.push_back({.x = 10, .y = 10, .operate_fn = rule::operate_fn::kShrine});
+    w.arrive(&arena, 10, 10, "storm shrine test");
+    const auto storm = std::ranges::find(data.shrines, 19, &rule::ShrineRow::code);
+    CHECK(storm != data.shrines.end());
+    const int row = int(storm - data.shrines.begin());
+    CHECK(!w.merc);
+    w.operate(0, 2000, row);
+    CHECK(w.character.stats.get(kLife) == 25600 - 25600 * storm->arg0 / 100);
+    w.character.stats.values[kLife] = 25600;
+    w.merc = Monster{};
+    w.merc->hit_points = 100;
+    w.merc->unit.x = w.merc->unit.y = 10;
+    w.operate(0, 2040, row);
+    CHECK(w.merc->hit_points == 100 - storm->arg0);
+    std::puts("PASS Wirt's Leg pickup and one-time drop; Storm Shrine with and without a mercenary");
+}
+static void unique_catalog_test(const GameData& data) {
+    CHECK(data.item_tables);
+    d2d::rules::Rng rng{37821};
+    Header header;
+    header.name = "UniqueAudit";
+    header.level = 99;
+    header.status = 0x20;
+    Stats stats;
+    stats.values[kLevel] = header.level;
+    int count = 0;
+    for (std::size_t i = 0; i < data.rules.uniques.size(); ++i) {
+        const auto& spec = data.rules.uniques[i];
+        if (!spec.enabled) continue;
+        d2d::rules::ItemRollOptions forced;
+        forced.named = int(i);
+        auto rolled = d2d::rules::generate_item(data.rules, spec.code, 99, 7, rng, nullptr, nullptr, false, 2, &forced);
+        rolled.identified = true;
+        rolled.location = item_location::kStored;
+        rolled.panel = item_panel::kInventory;
+        const auto display = item_lines(data, rolled, 99);
+        const auto round_trip = parse_items(write_save({}, header, stats, {rolled}, *data.item_tables), *data.item_tables);
+        if (rolled.quality != 7 || rolled.unique_id != int(i) || display.empty() || display.front().text.empty()
+            || round_trip.size() != 1 || round_trip.front().unique_id != int(i) || round_trip.front().code != spec.code)
+            throw std::runtime_error("unique item catalog or serialization: " + spec.index);
+        // Save lists combine repeated layers with the same stat and param.
+        const auto stats_of = [](const auto& props) {
+            std::map<std::pair<int, int>, std::int64_t> totals;
+            for (const auto& prop : props) totals[{prop.stat, prop.param}] += prop.value;
+            return totals;
+        };
+        if (stats_of(rolled.props) != stats_of(round_trip.front().props))
+            throw std::runtime_error("unique properties changed on reload: " + spec.index);
+        ++count;
+    }
+    CHECK(count > 300);
+    std::printf("PASS %d enabled uniques generated, labeled and saved\n", count);
+}
 int main(int argc,char**argv)try{rules_test();recovery_rules_test();stack_price_test();stone_skin_test();specialized_price_test();book_price_test();recovery_world_test();socket_local_rules_test();repair_transaction_test();skills_test();poison_rules_test();combat_test();
- if(argc>1){auto d=load_game_data(argv[1],std::filesystem::path(argv[1])/"LODPatch_114d.exe",3,false);CHECK(d);portal_lifecycle_test(*d);const auto& t=d->rules;CHECK(!t.runewords.empty());
+ if(argc>1){auto d=load_game_data(argv[1],std::filesystem::path(argv[1])/"LODPatch_114d.exe",3,false);CHECK(d);portal_lifecycle_test(*d);quest_object_use_test(*d);unique_catalog_test(*d);const auto& t=d->rules;CHECK(!t.runewords.empty());
   for(const char* code:{"tbk","ibk"}){CHECK(t.book_charge_cost.contains(code)&&t.book_charge_cost.at(code)>0);
    auto book=item(code);Header h;book.quantity=1;const int one=rule::item_price(t,book,"",false,h);book.quantity=20;
    CHECK(rule::item_price(t,book,"",false,h)-one==19*t.book_charge_cost.at(code));
