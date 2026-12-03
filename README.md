@@ -1,6 +1,6 @@
 # Diablo II for Miyoo Mini
 
-A community port of classic **Diablo II: Lord of Destruction** for Miyoo Mini / Mini Plus running Onion. Single-player acts **I–IV**, with experimental access to **Act V**.
+A community port of classic **Diablo II: Lord of Destruction** for Miyoo Mini / Mini Plus running Onion. Play single-player Acts **I–IV** and try the experimental **Act V** route from Harrogath through Baal.
 
 [Installation guide](packaging/INSTALL.md) · [Build from source](BUILDING.md) · [Third-party notices](THIRD-PARTY.md)
 
@@ -73,21 +73,24 @@ The port stores saves and settings in `Roms/PORTS/Games/DiabloII/state/`. Back u
 
 SELECT combinations are short presses before cursor mode activates. SELECT+L2/R2 are reserved for Onion brightness. Full controls are available from MENU → Controls.
 
-MENU → Options → **HP / Mana** shows current/maximum values inside the globes.
+## Options
+
+Open **MENU → Options** to adjust the port for your screen and preferred controls.
+
+- **Frame rate** caps gameplay at 25 or 50 FPS. Game logic runs at 25 Hz in either mode.
+- **Dual-core** uses the second CPU core to help present frames.
+- **World** changes the zoom. **Lighting** offers Fast and Quality. Quality adds colored lighting and more detailed shadows.
+- **HUD**, **Font**, **Text**, and **Panels** adjust the interface. **HP / Mana** shows current and maximum values inside the globes.
+- **Combat loot** defaults to **Dim**. In combat, unselected ground labels fade behind fighters while the selected label stays bright. Nearby loot selection is always active. Hold SELECT for manual cursor control. Gold pickup is automatic.
 
 ## Scope and known limits
 
-MENU → Options → Smooth camera offers Default (25 FPS cap) and Experimental (up to 50 FPS). Experimental is enabled by default for new settings and may reduce performance; game logic remains at 25 ticks per second. It interpolates camera, character, creature and projectile movement, without inventing sprite animation frames. Gold pickup is always enabled. Lighting offers Fast (default) and an optional Quality mode with wall light occlusion and bounded colored projectile lighting.
+The single-player port supports procedural maps, difficulty progression, the Horadric Cube, and mercenaries. Multiplayer and cinematics are disabled.
 
-Combat loot is enabled by default: during combat, unselected ground labels fade over 0.3 seconds and fighters remain visible over them. The selected label stays bright. Disable this under MENU → Options → Combat loot. Nearby loot selection is always enabled; holding SELECT still gives manual cursor control.
-
-The release retains the mechanics of the console-tested 0.2.81 candidate. Compact HUD, Readable/Original fonts, smoothing, controller panels, cube, equipment, mercenaries, saves, difficulties and original procedural levels are present for the supported scope.
-
-- Heavy scenes, especially Act IV, can still have frame drops and loading pauses. No fixed console FPS is promised.
-- Complex damage displays show the primary hit/projectile, not the total over every projectile and target. Some original formatting/tooltip details differ.
-- Item self-repair/refill timer phase restarts after reload; Rabies uses local propagation pulses; some RNG, rounding and trajectory details differ from the original.
-- No exhaustive full-campaign playthrough or every rare skill/item combination is claimed. Automated tests and the owner's console testing provide bounded evidence.
-- Act V is experimental. You can enter Harrogath and explore, with work still underway on quests, rewards and boss encounters. Multiplayer and cinematics are disabled.
+- Heavy scenes can still have frame drops and loading pauses.
+- Act V is experimental. The route reaches Baal. Side quests, rewards, and compatibility with older saves still need more playtesting.
+- Damage tooltips for multi-hit skills generally show the primary hit or projectile. Some timing, rounding, and tooltip details differ from classic LoD.
+- Self-repair and refill timers restart after reloading. Rabies spreads in local pulses.
 
 If startup fails, check the required files and `Roms/PORTS/Games/DiabloII/diablo2.log`. For a gameplay issue, provide the version, character class, act/location, action before the problem and that log. There is no automatic crash upload.
 
