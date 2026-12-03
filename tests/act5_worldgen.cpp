@@ -146,6 +146,33 @@ int main(int argc, char** argv) try {
             CHECK(found_wp);
         }
         std::printf("PASS seed=%u all 9 Act V waypoints placed\n", seed);
+
+        // Cold geometry must expand to the same tiles, and collision, with
+        // live object storage untouched while the level is away from view.
+        const auto& foothills = *d->level(110);
+        const auto expected_offsets = foothills.picks.offsets;
+        const auto expected_picks = foothills.picks.values;
+        const auto expected_collision = foothills.base_collision();
+        const auto live_collision = foothills.walk_grid();
+        const auto* live_objects = foothills.npcs.data();
+        foothills.compact_geometry();
+        CHECK(foothills.picks.offsets.empty() && foothills.picks.values.empty());
+        CHECK(foothills.tile_walk.empty());
+        CHECK(foothills.picks.size() + 1 == expected_offsets.size());
+        CHECK(foothills.walk.empty() && foothills.npcs.data() == live_objects);
+        CHECK(foothills.walk_grid() == live_collision);
+        CHECK(foothills.picks[0].size() == expected_offsets[1]);
+        CHECK(foothills.picks.offsets == expected_offsets);
+        CHECK(foothills.picks.values.size() == expected_picks.size());
+        for (std::size_t i = 0; i < expected_picks.size(); ++i) {
+            const auto& a = foothills.picks.values[i];
+            const auto& b = expected_picks[i];
+            CHECK(a.tile == b.tile && a.stamp == b.stamp && a.layer == b.layer &&
+                  a.orient == b.orient && a.cell == b.cell && a.hidden == b.hidden);
+        }
+        CHECK(foothills.base_collision() == expected_collision);
+        std::printf("PASS seed=%u cold Foothills geometry round trip\n", seed);
+
     }
 
     std::puts("OK act5_worldgen");

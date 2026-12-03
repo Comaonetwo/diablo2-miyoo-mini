@@ -17,7 +17,7 @@ struct PortUI {
     float fade_alpha()const {const float t=std::clamp(float(SDL_GetTicks()-fade_start)/100.f,0.f,1.f);return closing?close_from*(1-t):t;}
     void request_close(bool quit_game=false,bool to_menu=false){if(closing)return;close_from=fade_alpha();closing=true;close_quit=quit_game;close_return=to_menu;fade_start=SDL_GetTicks();}
     std::vector<std::uint8_t> backdrop;
-    void capture(const std::vector<std::uint8_t>& frame);
+    void capture(const std::vector<std::uint8_t>& frame) noexcept;
     int world_big=0; // 0: 800, 1: 640, 2: 480 logical world width
     bool fast=true, sound=true,compact=true,dim_loot=true,readable_font=true,smooth=true,belt_sequential=false,belt_refill=false,sharp_panel_text=false;
     std::array<bool,std::size_t(d2d::client::pad::Button::Count)> previous{};

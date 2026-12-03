@@ -78,10 +78,31 @@ void rect(std::vector<std::uint8_t>& f,int x,int y,int w,int h,std::array<std::u
  for(int j=std::max(0,y);j<std::min(600,y+h);++j)for(int i=std::max(0,x);i<std::min(800,x+w);++i){auto*p=f.data()+(j*800+i)*4;p[0]=c[0];p[1]=c[1];p[2]=c[2];p[3]=255;}
 }
 }
-void PortUI::capture(const std::vector<std::uint8_t>& frame){
- backdrop=frame;if(backdrop.size()!=800*600*4){backdrop.clear();return;}
+namespace {
+constexpr int kFrameWidth = 800, kFrameHeight = 600;
+constexpr int kBackdropWidth = kFrameWidth / 2, kBackdropHeight = kFrameHeight / 2;
+constexpr std::size_t kBackdropBytes = kBackdropWidth * kBackdropHeight * 4;
 
+std::size_t backdrop_pixel(int x, int y) {
+    return (std::size_t(y / 2) * kBackdropWidth + x / 2) * 4;
 }
+}
+
+void PortUI::capture(const std::vector<std::uint8_t>& frame) noexcept {
+    backdrop.clear();
+    if (frame.size() != kFrameWidth * kFrameHeight * 4) return;
+    try {
+        backdrop.resize(kBackdropBytes);
+    } catch (const std::bad_alloc&) {
+        // The menu remains usable with a plain background.
+        return;
+    }
+    for (int y = 0; y < kBackdropHeight; ++y)
+        for (int x = 0; x < kBackdropWidth; ++x)
+            std::memcpy(backdrop.data() + (y * kBackdropWidth + x) * 4,
+                        frame.data() + (y * 2 * kFrameWidth + x * 2) * 4, 4);
+}
+
 void PortUI::draw(std::vector<std::uint8_t>& f,const Scene& scene) const {
  const d2d::font::TextScaleScope fixed(100);
  const d2d::font::TextWeightScope medium(!scene.use_readable());
@@ -95,8 +116,31 @@ void PortUI::draw(std::vector<std::uint8_t>& f,const Scene& scene) const {
  }();
  const auto& font=scene.readable(scene.font24.line_height()?scene.font24:scene.font);
  const auto& footer=scene.readable_font.glyph_count()?scene.readable_font:scene.font;
- if(backdrop.size()==f.size()){f=backdrop;for(std::size_t i=0;i<f.size();i+=4)for(int c=0;c<3;++c)f[i+c]=std::uint8_t(int(f[i+c])*3/10);}else rect(f,0,0,800,600,{12,10,9});
- struct FadeFrame {std::vector<std::uint8_t>& f;const std::vector<std::uint8_t>& bg;int a;~FadeFrame(){if(a>=255||f.size()!=bg.size())return;for(std::size_t i=0;i<f.size();i+=4)for(int c=0;c<3;++c)f[i+c]=std::uint8_t((int(f[i+c])*a+int(bg[i+c])*(255-a)+127)/255);}} fade{f,backdrop,int(fade_alpha()*255)};
+ const bool have_backdrop = backdrop.size() == kBackdropBytes;
+ if (have_backdrop) {
+     for (int y = 0; y < kFrameHeight; ++y)
+         for (int x = 0; x < kFrameWidth; ++x) {
+             const auto* bg = backdrop.data() + backdrop_pixel(x, y);
+             auto* dst = f.data() + (y * kFrameWidth + x) * 4;
+             for (int c = 0; c < 3; ++c) dst[c] = std::uint8_t(int(bg[c]) * 3 / 10);
+             dst[3] = bg[3];
+         }
+ } else rect(f, 0, 0, kFrameWidth, kFrameHeight, {12, 10, 9});
+ struct FadeFrame {
+     std::vector<std::uint8_t>& frame;
+     const std::vector<std::uint8_t>& backdrop;
+     int alpha;
+     ~FadeFrame() {
+         if (alpha >= 255 || backdrop.size() != kBackdropBytes) return;
+         for (int y = 0; y < kFrameHeight; ++y)
+             for (int x = 0; x < kFrameWidth; ++x) {
+                 const auto* bg = backdrop.data() + backdrop_pixel(x, y);
+                 auto* dst = frame.data() + (y * kFrameWidth + x) * 4;
+                 for (int c = 0; c < 3; ++c)
+                     dst[c] = std::uint8_t((int(dst[c]) * alpha + int(bg[c]) * (255 - alpha) + 127) / 255);
+             }
+     }
+ } fade{f, backdrop, int(fade_alpha() * 255)};
  rect(f,36,30,728,3,{137,112,70});rect(f,36,567,728,3,{137,112,70});rect(f,36,30,3,540,{137,112,70});rect(f,761,30,3,540,{137,112,70});
  font.draw_tinted(f,800,600,pal,72,58,controls?"CONTROLS":options?"OPTIONS":"",199,179,119);
  if(controls){

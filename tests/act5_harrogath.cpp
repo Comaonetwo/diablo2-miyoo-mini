@@ -54,6 +54,41 @@ static Crossing find_crossing(World& source, World& target) {
     throw std::runtime_error("no traversable walking seam between " + from.name + " and " + to.name);
 }
 
+static void check_town_portal(World& w, const Level* field, const Level* town, bool tome) {
+    constexpr int item_id = 123456;
+    constexpr unsigned cast_at = 13000;
+    const auto [start_x, start_y] = field->nearest_free(float(field->ds1.width()) / 2, float(field->ds1.height()) / 2);
+    w.arrive(field, start_x, start_y, "town portal test");
+    d2d::d2s::Item item;
+    item.id = item_id;
+    item.code = tome ? "tbk" : "tsc";
+    item.quantity = tome ? 2 : 0;
+    w.character.items.push_back(item);
+
+    w.fight.monsters.clear();
+    w.tick({cmd::UseItem{item_id}}, cast_at, cast_at - 40);
+    for (unsigned t = cast_at + 40; t < cast_at + 2400 && !w.portal[0].level; t += 40) {
+        w.fight.monsters.clear();
+        w.tick({}, t, t - 40);
+    }
+    CHECK(w.portal[0].level == field && w.portal[1].level == town);
+    CHECK(town->inside(w.portal[1].x, w.portal[1].y));
+    CHECK(!town->unit_blocked(w.portal[1].x, w.portal[1].y));
+    const auto used = std::ranges::find(w.character.items, item_id, &d2d::d2s::Item::id);
+    if (tome) {
+        CHECK(used != w.character.items.end() && used->quantity == 1);
+        w.character.items.erase(used);
+    } else {
+        CHECK(used == w.character.items.end());
+    }
+
+    w.tick({cmd::Interact{-2000}}, 15500, 15460);
+    CHECK(w.level == town);
+    w.tick({cmd::Interact{-2001}}, 15540, 15500);
+    CHECK(w.level == field);
+    CHECK(!w.portal[0].level && !w.portal[1].level);
+}
+
 int main(int argc, char** argv) try {
     if (argc < 2) { std::puts("SKIP: owner archives required"); return 0; }
     setenv("D2D_SERIAL_LOADING", "1", 1);
@@ -231,6 +266,19 @@ int main(int argc, char** argv) try {
         }
         CHECK(w.level == harrogath);
         std::printf("PASS seed=%u returned Bloody Foothills -> Harrogath at (%.1f, %.1f)\n", seed, w.player.x, w.player.y);
+
+        using namespace d2d::rules::level_ids;
+        World portal_world(&*d, -1, -1);
+        portal_world.character = w.character;
+        check_town_portal(portal_world, foothills, harrogath, false);
+        const Level* passage = d->level(kCrystallinePassage);
+        CHECK(passage);
+        check_town_portal(portal_world, passage, harrogath, true);
+        const Level* rocky_waste = d->level(kRockyWaste);
+        const Level* lut_gholein = d->town_of(kRockyWaste);
+        CHECK(rocky_waste && lut_gholein);
+        check_town_portal(portal_world, rocky_waste, lut_gholein, false);
+        std::printf("PASS seed=%u town portal round trips from the field, dungeon, and Act II\n", seed);
 
         // 4. Return travel to an earlier act via Harrogath's waypoint object and back to Harrogath.
         auto find_wp_npc = [](const Level& lvl) {
