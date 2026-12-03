@@ -8,7 +8,7 @@
 #include <arm_neon.h>
 #endif
 namespace d2mini {
-inline void blit_shadow_scalar(std::span<std::uint8_t> out,int sw,int sh,std::span<const std::uint8_t> indices,int w,int h,int box_left,int box_top,int ax,int ay,std::span<std::uint16_t> mask,std::uint16_t id){
+inline void blit_shadow_scalar(std::span<std::uint8_t> out,int sw,int sh,std::span<const std::uint8_t> indices,int w,int h,int box_left,int box_top,int ax,int ay,std::span<std::uint8_t> mask,std::uint8_t id){
  if(w<=0||h<=0)return;
  const int bottom=box_top+h-1,left=ax+box_left+bottom/2,top=ay+bottom/2;
  for(int row=0;row<h;row+=2){
@@ -24,13 +24,13 @@ inline void blit_shadow_scalar(std::span<std::uint8_t> out,int sw,int sh,std::sp
  }
 }
 
-inline void blit_shadow(std::span<std::uint8_t> out,int sw,int sh,std::span<const std::uint8_t> indices,int w,int h,int box_left,int box_top,int ax,int ay,std::span<std::uint16_t> mask,std::uint16_t id){
+inline void blit_shadow(std::span<std::uint8_t> out,int sw,int sh,std::span<const std::uint8_t> indices,int w,int h,int box_left,int box_top,int ax,int ay,std::span<std::uint8_t> mask,std::uint8_t id){
  if(w<=0||h<=0)return;
  const int bottom=box_top+h-1,left=ax+box_left+bottom/2,top=ay+bottom/2;
 #if defined(__ARM_NEON) && !defined(D2MINI_DISABLE_SHADOW_NEON)
  // One source row in two projects to one screen row; clip before the pixel loop.
  const int first=std::max(0,top-sh+1),last=std::min((h+1)/2,top+1);
- const auto own=vdupq_n_u16(id);
+ const auto own=vdup_n_u8(id);
  const auto zero8=vdup_n_u8(0);
  const auto rgb_mask=vdupq_n_u32(0x00ffffffu);
  for(int k=first;k<last;++k){
@@ -43,12 +43,12 @@ inline void blit_shadow(std::span<std::uint8_t> out,int sw,int sh,std::span<cons
   for(;x+8<=x1;x+=8,src+=8,dst+=32,stamp+=8){
    const auto s=vld1_u8(src);
    if(!vget_lane_u64(vreinterpret_u64_u8(s),0))continue;
-   const auto previous=vld1q_u16(stamp);
-   const auto solid=vreinterpretq_u16_s16(vmovl_s8(vreinterpret_s8_u8(vmvn_u8(vceq_u8(s,zero8)))));
-   const auto active=vbicq_u16(solid,vceqq_u16(previous,own));
+   const auto previous=vld1_u8(stamp);
+   const auto active8=vmvn_u8(vorr_u8(vceq_u8(s,zero8),vceq_u8(previous,own)));
+   if(!vget_lane_u64(vreinterpret_u64_u8(active8),0))continue;
+   const auto active=vreinterpretq_u16_s16(vmovl_s8(vreinterpret_s8_u8(active8)));
    const auto bits=vreinterpretq_u64_u16(active);
    const std::uint64_t lo_bits=vgetq_lane_u64(bits,0),hi_bits=vgetq_lane_u64(bits,1);
-   if(!(lo_bits|hi_bits))continue;
    const auto darken=[&](std::uint8_t* p,uint16x4_t half){
     const auto before=vld1q_u8(p);
     const auto sel=vandq_u32(vreinterpretq_u32_s32(vmovl_s16(vreinterpret_s16_u16(half))),rgb_mask);
@@ -56,7 +56,7 @@ inline void blit_shadow(std::span<std::uint8_t> out,int sw,int sh,std::span<cons
    };
    if(lo_bits)darken(dst,vget_low_u16(active));
    if(hi_bits)darken(dst+16,vget_high_u16(active));
-   vst1q_u16(stamp,vbslq_u16(active,own,previous));
+   vst1_u8(stamp,vbsl_u8(active8,own,previous));
   }
   for(;x<x1;++x,++src,dst+=4,++stamp)if(*src&&*stamp!=id){*stamp=id;dst[0]>>=2;dst[1]>>=2;dst[2]>>=2;}
  }

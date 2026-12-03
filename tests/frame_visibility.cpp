@@ -27,7 +27,7 @@ int main(){std::mt19937 rng(104108);unsigned bodies=0,shadows=0;
   for(bool shadow:{false,true}){
    const bool hidden=shadow?d2mini::shadow_hidden(w,h,bx,by,ax,ay,127,103):d2mini::body_hidden(w,h,bx,by,ax,ay,127,103);if(!hidden)continue;
    if(shadow)++shadows;else++bodies;
-   std::vector<unsigned char> pixels(w*h,1),image(127*103*4,200);std::vector<std::uint16_t> mask(127*103);
+   std::vector<unsigned char> pixels(w*h,1),image(127*103*4,200);std::vector<std::uint8_t> mask(127*103);
    if(shadow)d2mini::blit_shadow_scalar(image,127,103,pixels,w,h,bx,by,ax,ay,mask,1);
    else for(int y=0;y<h;++y)for(int x=0;x<w;++x){int xx=ax+bx+x,yy=ay+by+y;if(xx>=0&&xx<127&&yy>=0&&yy<103)image[(yy*127+xx)*4]=50;}
    for(int y=0;y<103;++y)for(int x=0;x<127;++x)if(!clip.hides(x,y,1,1))for(int c=0;c<4;++c)if(image[(y*127+x)*4+c]!=200)return 2;

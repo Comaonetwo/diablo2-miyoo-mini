@@ -80,3 +80,50 @@ index 39db0a0..4d3dc4c 100644
      DWORD dwProvider = dwStreamFlags & STREAM_PROVIDERS_MASK;
      size_t nPrefixLength = FileStream_Prefix(szFileName, &dwProvider);
  
+diff --git a/src/SCompression.cpp b/src/SCompression.cpp
+index 086c623..fd1760e 100644
+--- a/src/SCompression.cpp
++++ b/src/SCompression.cpp
+@@ -278,30 +278,18 @@ static void Compress_PKLIB(void * pvOutBuffer, int * pcbOutBuffer, void * pvInBu
+ 
+ static int Decompress_PKLIB(void * pvOutBuffer, int * pcbOutBuffer, void * pvInBuffer, int cbInBuffer)
+ {
+-    TDataInfo Info;                             // Data information
+-    char * work_buf;
+-    int nResult = 0;
+-
+-    // Allocate Pklib's work buffer
+-    if((work_buf = STORM_ALLOC(char, EXP_BUFFER_SIZE)) != NULL)
+-    {
+-        // Fill data information structure
+-        memset(work_buf, 0, EXP_BUFFER_SIZE);
+-        Info.pbInBuff     = (unsigned char *)pvInBuffer;
+-        Info.pbInBuffEnd  = (unsigned char *)pvInBuffer + cbInBuffer;
+-        Info.pbOutBuff    = (unsigned char *)pvOutBuffer;
+-        Info.pbOutBuffEnd = (unsigned char *)pvOutBuffer + *pcbOutBuffer;
+-        
+-        // Do the decompression
+-        if(explode(ReadInputData, WriteOutputData, work_buf, &Info) == CMP_NO_ERROR)
+-            nResult = 1;
+-        
+-        // Give away the number of decompressed bytes
+-        *pcbOutBuffer = (int)(Info.pbOutBuff - (unsigned char *)pvOutBuffer);
+-              STORM_FREE(work_buf);
+-    }
+-
+-    return nResult;
++    // This fixed-size workspace is temporary and fits on the per-thread
++    // stack. Avoid failing a sector read for a small heap allocation.
++    TDcmpStruct workspace{};
++    TDataInfo Info;
++    Info.pbInBuff     = (unsigned char *)pvInBuffer;
++    Info.pbInBuffEnd  = (unsigned char *)pvInBuffer + cbInBuffer;
++    Info.pbOutBuff    = (unsigned char *)pvOutBuffer;
++    Info.pbOutBuffEnd = (unsigned char *)pvOutBuffer + *pcbOutBuffer;
++
++    const int result = explode(ReadInputData, WriteOutputData, reinterpret_cast<char *>(&workspace), &Info);
++    *pcbOutBuffer = (int)(Info.pbOutBuff - (unsigned char *)pvOutBuffer);
++    return result == CMP_NO_ERROR;
+ }
+ 
+ /******************************************************************************/

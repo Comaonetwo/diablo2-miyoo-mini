@@ -24,7 +24,7 @@ constexpr Scene scenes[] = {
 
 struct Renderer {
  Frame background=Frame(width*height*4), frame=background, sprite=Frame(actor_w*actor_h);
- std::vector<std::uint16_t> mask=std::vector<std::uint16_t>(width*height);
+ std::vector<std::uint8_t> mask=std::vector<std::uint8_t>(width*height);
  d2d::palette::Palette palette;
  Renderer() {
   std::array<d2d::palette::Rgba,256> colours{};

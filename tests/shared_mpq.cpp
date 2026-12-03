@@ -31,6 +31,10 @@ int main(int argc,char** argv) try {
         auto shared=reverse.share();auto reopened=reverse.reopen();
         for(auto* stack:{&reverse,&shared,&reopened}){
             check(stack->read("alpha.bin")==std::vector<std::byte>(alternate.begin(),alternate.end()));
+            std::array<std::byte, 1> prefix{};
+            check(stack->read_range("alpha.bin", 0, prefix) && prefix == alternate);
+            check(!stack->read_range("alpha.bin", 1, prefix)); // a shorter higher-priority file wins
+            check(!stack->read_range("missing.bin", 0, prefix));
             auto input=stack->open("alpha.bin");std::byte result{};
             check(input&&input->size()==1&&input->read(&result,1)==1&&result==alternate[0]);
         }
@@ -42,6 +46,9 @@ int main(int argc,char** argv) try {
                 check(f->seek(2051)==2051);std::array<std::byte,2093> sample{};
                 check(f->read(sample.data(),sample.size())==sample.size());
                 check(std::equal(sample.begin(),sample.end(),bytes.begin()+2051));
+                sample.fill({});
+                check(view.read_range(n%2 ? "gamma.bin" : "beta.bin", 2051, sample));
+                check(std::equal(sample.begin(), sample.end(), bytes.begin()+2051));
             }
         });
         for(auto& job:jobs)job.get();

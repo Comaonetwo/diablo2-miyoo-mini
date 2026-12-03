@@ -252,7 +252,20 @@ int main(int argc, char** argv) try {
         CHECK(!w.level->unit_blocked(w.player.x, w.player.y));
         std::printf("PASS seed=%u waypoint return travel Harrogath -> Rogue Encampment -> Harrogath\n", seed);
 
-        // 4. Save disposable character in Act V and reload into a fresh World.
+        // Model a legacy LoD character with the Normal reward read and the
+        // Nightmare scroll granted but still in the inventory.
+        using namespace d2d::rules;
+        CHECK(prison_of_ice_resistance(w.character.header.quests) == 0);
+        const auto unearned = panel_stats(*d, w.character.header, w.character.items, w.character.stats).res;
+        quest::set(w.character.header.quests[0], kPrisonOfIceQuest, 0);
+        quest::set(w.character.header.quests[0], kPrisonOfIceQuest, kResistanceScrollRead);
+        quest::set(w.character.header.quests[1], kPrisonOfIceQuest, kResistanceScrollGiven);
+        CHECK(quest_text(w.character.header.quests[0], kPrisonOfIceQuest, {}).shown == 0);
+        CHECK(prison_of_ice_resistance(w.character.header.quests) == 10);
+        CHECK(!read_resistance_scroll(w.character.header.quests[2]));
+
+        // Save the legacy flags and reload into a fresh World.
+
         const std::string err = store.save(w.character.header, w.character.stats, w.character.items);
         if (!err.empty()) throw std::runtime_error("save failed: " + err);
         std::vector<char> raw;
@@ -277,6 +290,34 @@ int main(int argc, char** argv) try {
         CHECK(reloaded.level && reloaded.level->id == d2d::rules::level_ids::kHarrogath);
         CHECK(reloaded.act() == 4);
         CHECK(!reloaded.level->unit_blocked(reloaded.player.x, reloaded.player.y));
+        CHECK(prison_of_ice_resistance(reloaded.character.header.quests) == 10);
+        const auto inherited = panel_stats(*d, reloaded.character.header, reloaded.character.items, reloaded.character.stats).res;
+        for (std::size_t i = 0; i < inherited.size(); ++i) CHECK(inherited[i] == unearned[i] + 10);
+        CHECK(read_resistance_scroll(reloaded.character.header.quests[1]));
+        CHECK(!read_resistance_scroll(reloaded.character.header.quests[1]));
+        CHECK(prison_of_ice_resistance(reloaded.character.header.quests) == 20);
+        for (int quest_id = kFirstAct5Quest; quest_id < kEveOfDestructionQuest; ++quest_id) {
+            QuestBits flags{};
+            quest::set(flags, quest_id, 1);
+            CHECK(quest_text(flags, quest_id, {}).shown == 2);
+            quest::set(flags, quest_id, 0);
+            CHECK(quest_text(flags, quest_id, {}).shown == 0);
+            quest::set(flags, quest_id, 12);
+            CHECK(quest_text(flags, quest_id, {}).shown == 1);
+        }
+        // An imported physical scroll works through the item-use command.
+        auto& current_quest = reloaded.character.header.quests[0];
+        quest::set(current_quest, kPrisonOfIceQuest, kResistanceScrollRead, false);
+        quest::set(current_quest, kPrisonOfIceQuest, kResistanceScrollGiven);
+        reloaded.character.items.push_back({.code = "tr2", .id = 9999});
+        reloaded.apply(cmd::UseItem{9999}, 34000);
+        CHECK(!reloaded.carries("tr2"));
+        CHECK(prison_of_ice_resistance(reloaded.character.header.quests) == 20);
+        reloaded.character.items.push_back({.code = "tr2", .id = 9999});
+        reloaded.apply(cmd::UseItem{9999}, 34100);
+        CHECK(reloaded.carries("tr2"));
+        CHECK(prison_of_ice_resistance(reloaded.character.header.quests) == 20);
+        std::puts("PASS legacy quest flags, completed journal entries, and one-time resistance rewards");
         std::printf("PASS seed=%u save & reload -> Harrogath at (%.1f, %.1f)\n", seed, reloaded.player.x, reloaded.player.y);
     }
 
