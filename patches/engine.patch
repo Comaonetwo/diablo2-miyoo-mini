@@ -5377,7 +5377,7 @@ index 0000000..7270bf6
 +
 +}
 diff --git a/apps/d2d/town.cpp b/apps/d2d/town.cpp
-index 59369b9..5e9e460 100644
+index 59369b9..5c82ce4 100644
 --- a/apps/d2d/town.cpp
 +++ b/apps/d2d/town.cpp
 @@ -2,9 +2,16 @@
@@ -6380,7 +6380,7 @@ index 59369b9..5e9e460 100644
              return;
          }
          // A joined game's lines are the host's (0x27, net_quests): ones that
-@@ -2046,6 +2417,12 @@ auto Town::open_menu(int npc) -> void {
+@@ -2046,25 +2417,36 @@ auto Town::open_menu(int npc) -> void {
          const auto& npc_info = level->npcs[std::size_t(npc)];
          const auto& state = view.npc_states[std::size_t(npc)];
          const float dx = (npc_info.path.empty() ? npc_info.x : state.x) - view.player.x, dy = (npc_info.path.empty() ? npc_info.y : state.y) - view.player.y;
@@ -6393,7 +6393,16 @@ index 59369b9..5e9e460 100644
          npc_menu = open_npc_menu(*scene, *level, npc,
              int(kScreenWidth) / 2 + int(std::lround((dx - dy) * (kIsoW / 2))),
              kViewY + int(std::lround((dx + dy) * (kIsoH / 2))),
-@@ -2059,12 +2436,15 @@ auto Town::open_menu(int npc) -> void {
+             int(character.stats.get(d2d::d2s::kLevel)), d2d::rules::unidentified(character.items), [&] {
+                 const int difficulty = character.header.active_difficulty();
+                 const auto& quest_bits = character.header.quests[std::size_t(std::clamp(difficulty, 0, 2))];
+-                return !d2d::rules::quest::bit(quest_bits, d2d::rules::kRespecQuest, 0) && (d2d::rules::quest::bit(quest_bits, d2d::rules::kRespecQuest, 1) || difficulty == 2);
++                return !d2d::rules::quest::bit(quest_bits, d2d::rules::kRespecQuest, 0)
++                    && (d2d::rules::quest::bit(quest_bits, d2d::rules::kRespecQuest, 1)
++                        || (difficulty == 2 && d2d::rules::quest::bit(quest_bits, d2d::rules::DenQuest::kQuest, 0)));
+             }(), character.header.quest_flag(character.header.active_difficulty(),   // table 0x7253e0: Warriv by quest 6, Meshif by quest 14 (bit 0)
+                                              npc_info.hc_idx == d2d::rules::monster_ids::kMeshif ? d2d::rules::SevenTombsQuest::kQuest : d2d::rules::AndyQuest::kQuest, 0),
+             character.header.quest_flag(character.header.active_difficulty(), d2d::rules::ToolsQuest::kQuest, 1),
              character.header.merc_seed != 0 && character.header.merc_dead
                  ? resurrect_line(*scene, character.header.merc_type, character.header.merc_name,
                                   d2d::rules::merc_resurrect_cost(d2d::rules::merc_stats(scene->rules, character.header.merc_type, character.header.merc_exp).level))
@@ -6410,7 +6419,7 @@ index 59369b9..5e9e460 100644
      const int screen_w = fb_width(framebuffer);
      if (screen_w == int(kScreenWidth)) return draw_view(framebuffer, nullptr, mouse, frame_ms);
      const int off = (screen_w - int(kScreenWidth)) / 2;
-@@ -2084,6 +2464,11 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2084,6 +2466,11 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          }
          if (pmode < 0) unit.mode_ms = std::max(unit.mode_ms, walk_ms);     // a swing's end restarts it too
          const int ui_cls = kSaveClassToUi[std::max(character.character_class, 0)];
@@ -6422,7 +6431,7 @@ index 59369b9..5e9e460 100644
          // Monsters in view, as units the world draws by depth.
          std::vector<Unit> extra;
          // The camera (and the player's unit) between the World's last two
-@@ -2095,6 +2480,7 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2095,6 +2482,7 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          cam_y = jump ? unit.y : prev_y + (unit.y - prev_y) * blend;
          state_clock.now = frame_ms;
          view_units(*scene, view, cam_x, cam_y, &merc_label, extra, den_beams, frame_ms, &character.name, std::max(character.character_class, 0), &state_clock);
@@ -6430,7 +6439,7 @@ index 59369b9..5e9e460 100644
          // The host's overhead messages (0x26 type 5): a shrine's comes as
          // its string id in decimal ("3684", ShrMsg1). Each stays (length x 8
          // + 125) frames (FUN_00661110). An object's goes on d2d's object
-@@ -2143,7 +2529,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2143,7 +2531,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          std::uint32_t mode_ms = unit.mode_ms;
          float rate = pmode >= 0 && pmode != kModeDD ? view.prate : 1.f;
          if (!view.seq.empty() && attack_mode(pmode)) { std::tie(mode, mode_ms) = view_seq(*scene, int(cls), view, frame_ms); rate = 1.f; }   // an SQ skill's frame
@@ -6447,7 +6456,7 @@ index 59369b9..5e9e460 100644
          render_ingame(framebuffer, *scene, *view.level, ui_cls,
                        view.gfx,
                        character.name, character.hardcore,
-@@ -2156,9 +2551,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2156,9 +2553,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
                        nullptr, nullptr, nullptr, extra, rate, light.pal ? &light : nullptr, level->rain ? &rain : nullptr,
                        !(pmode == kModeDD && !view.corpses.empty()),    // dead, the corpse lies there instead
                        &player_look, alt_held || (SDL_GetModState() & SDL_KMOD_ALT) != 0,   // D2's "Show Items" (Alt)
@@ -6464,7 +6473,7 @@ index 59369b9..5e9e460 100644
          if (net_game && net_game->trade.state != 0) {
              std::vector<d2d::d2s::Item> theirs;
              for (const auto& [id, stocked] : net_game->store_items) {
-@@ -2173,8 +2573,8 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2173,8 +2575,8 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
              draw_trade(framebuffer, *scene, trade.state, with.empty() ? std::string("Another player") : with, character.name, theirs, trade.ours, trade.their_gold,
                         trade.our_gold, trade_gold_typing ? &*trade_gold_typing : nullptr, held ? -1 : mouse.x, held ? -1 : mouse.y, nullptr);
          }
@@ -6475,7 +6484,7 @@ index 59369b9..5e9e460 100644
          if (quest_log_was_open && !quest_log.open) {    // shut by any means (FUN_00455ae0 → FUN_004a28d0)
              quest_log.open = true;
              quest_log_close(quest_log, quest_bits(), quest_state());
-@@ -2187,10 +2587,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2187,10 +2589,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
                              skill_pressed, held ? -1 : mouse.x, held ? -1 : mouse.y);
          if (waypoint.open)
              draw_waypoints(framebuffer, *scene, waypoint, character.header, character.expansion, level->id, mouse.x, mouse.y);
@@ -20500,8 +20509,34 @@ index 21e252e..91308de 100644
              if (heard.act3) open_act(2);                                  // Act 3 open
              d2d::log::info("The Seven Tombs: Tyrael's portal");
          } else if (heard.take_staff) {
+diff --git a/components/game/world_quests_act3.cpp b/components/game/world_quests_act3.cpp
+index cf71167..dc21607 100644
+--- a/components/game/world_quests_act3.cpp
++++ b/components/game/world_quests_act3.cpp
+@@ -109,8 +109,9 @@ auto World::act3_said(int hc_idx, int message_string) -> void {
+             give_item(Blade::kRing, now, Blade::kRingLevel[std::size_t(std::clamp(character.header.active_difficulty(), 0, 2))], 6);
+             d2d::log::info("The Blade of the Old Religion: Ormus's ring");
+         }
+-        if (blade_heard.merc) {
++        if (blade_heard.merc && !character.header.merc_seed) {
+             // FUN_00579180: the first one for hire, free, the list rolled anew.
++            hire_list(act());
+             auto offers = hire_offers(act());
+             if (!offers.empty()) {
+                 auto free_offer = offers.front();
+@@ -173,7 +174,9 @@ auto World::act3_update(std::uint32_t now_ms) -> void {
+         // a3q3's timer (FUN_005b9a30): with the player by the altar, a unique
+         // fetish (fetish11) and its pack come (FUN_005b9930 -> FUN_005a43e0).
+         // ponytail: "in its room" is within 20 cells; it waits for the player.
+-        if (gidbinn_timer && now_ms >= gidbinn_timer && !blade.spawned && gidbinn_altar >= 0 && std::size_t(gidbinn_altar) < level->npcs.size()) {
++        if (gidbinn_timer && now_ms >= gidbinn_timer && !blade.spawned
++            && level->id == d2d::rules::level_ids::kFlayerJungle
++            && gidbinn_altar >= 0 && std::size_t(gidbinn_altar) < level->npcs.size()) {
+             const auto& altar = level->npcs[std::size_t(gidbinn_altar)];
+             if (std::hypot(player.x - altar.x, player.y - altar.y) < 20 && d2d::rules::BladeQuest::kGuardian < int(game_data->monsters.types.size())) {
+                 const int diff = character.header.active_difficulty();
 diff --git a/components/game/world_quests_act4.cpp b/components/game/world_quests_act4.cpp
-index f0df332..3c1bd58 100644
+index f0df332..7dae02b 100644
 --- a/components/game/world_quests_act4.cpp
 +++ b/components/game/world_quests_act4.cpp
 @@ -39,7 +39,7 @@ constexpr std::uint32_t kFlashFrames = 27;   // object 131's InitFn 59: event 7
@@ -20522,7 +20557,23 @@ index f0df332..3c1bd58 100644
      }
  
  auto World::act4_log(d2d::rules::QuestLogStates& log, const d2d::rules::QuestBits& bits) const -> void {
-@@ -212,16 +212,16 @@ auto World::act4_update(std::uint32_t now_ms) -> void {
+@@ -198,10 +198,11 @@ auto World::act4_update(std::uint32_t now_ms) -> void {
+         if (izual_ghost_at && now_ms >= izual_ghost_at) izual.ghost_timer();
+         if (izual_ghost_at && now_ms >= izual_ghost_at && izual.ghost_due) {
+             izual_ghost_at = 0; izual.ghost_due = false;
+-            if (const auto& ghost = game_data->mon_npc[std::size_t(d2d::rules::IzualQuest::kGhost)]; !ghost.code.empty()) {
+-                auto npc = ghost;
+-                std::tie(npc.x, npc.y) = level->nearest_free(izual.spot_x, izual.spot_y);
+-                const_cast<Level&>(*level).npcs.push_back(std::move(npc));   // GameData owns its levels mutable (gamedata.cpp)
++            const Level* plains = game_data->level(d2d::rules::level_ids::kPlainsOfDespair);
++            if (plains && !game_data->mon_npc[std::size_t(d2d::rules::IzualQuest::kGhost)].code.empty()) {
++                auto npc = game_data->mon_npc[std::size_t(d2d::rules::IzualQuest::kGhost)];
++                std::tie(npc.x, npc.y) = plains->nearest_free(izual.spot_x, izual.spot_y);
++                const_cast<Level&>(*plains).npcs.push_back(std::move(npc));   // GameData owns its levels mutable (gamedata.cpp)
+                 d2d::log::info("The Fallen Angel: Izual's ghost");
+             }
+         }
+@@ -212,16 +213,16 @@ auto World::act4_update(std::uint32_t now_ms) -> void {
                                      { &terror.news, d2d::rules::TerrorQuest::kQuest } })
              if (std::exchange(*news, false) && d2d::rules::act4_detail::told(quests(), quest)) events.push_back(ev::QuestNews{ quest });
          // The seals' bosses at their flash's event 7 (FUN_005b5750 -> FUN_00545c30).
@@ -20542,7 +20593,7 @@ index f0df332..3c1bd58 100644
          const Npc* forge = nullptr;
          if (river)
              if (const auto found = std::ranges::find(river->npcs, d2d::rules::operate_fn::kHellforge, &Npc::operate_fn); found != river->npcs.end()) forge = &*found;
-@@ -345,11 +345,16 @@ auto World::act4_operate(int npc_index, std::uint32_t now_ms) -> bool {
+@@ -345,11 +346,16 @@ auto World::act4_operate(int npc_index, std::uint32_t now_ms) -> bool {
          }
          // Tyrael's portal (OperateFn 73, FUN_005b5880): LoD, Terror's End done or
          // in this game: word 0x1c bits 0 and 13, then to Harrogath (109).
