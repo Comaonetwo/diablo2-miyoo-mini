@@ -2566,7 +2566,7 @@ index 1a4888c..92b2c9f 100644
              scene.act_lit[level] = d2d::palette::Palette(entries);
          }
 diff --git a/apps/d2d/main.cpp b/apps/d2d/main.cpp
-index 7906cf1..6477ca4 100644
+index 7906cf1..09e4aad 100644
 --- a/apps/d2d/main.cpp
 +++ b/apps/d2d/main.cpp
 @@ -1,3 +1,4 @@
@@ -2574,13 +2574,14 @@ index 7906cf1..6477ca4 100644
  // SPDX-License-Identifier: GPL-3.0-or-later
  // d2d — the game binary. Phase-5 in progress.
  //
-@@ -15,17 +16,29 @@
+@@ -15,17 +16,30 @@
  //   --scale <n>       window = 800x600 * n, SDL zooms (also `scale` in d2d.cfg)
  //   --seed <n>        map seed: act 1's layout and the Blood Moor
  
 +#include "miyoo_platform.hpp"
 +#ifdef D2D_MIYOO
 +#include <linux/input.h>
++extern "C" int malloc_trim(std::size_t);
 +#endif
  #include "audio.hpp"
  #include "common.hpp"
@@ -2604,7 +2605,7 @@ index 7906cf1..6477ca4 100644
  #include "ui.hpp"
  #include "video.hpp"
  #include "watchdog.hpp"
-@@ -40,7 +53,9 @@
+@@ -40,7 +54,9 @@
  #include <log.hpp>
  #include <mpq.hpp>
  #include <screenshot.hpp>
@@ -2614,7 +2615,7 @@ index 7906cf1..6477ca4 100644
  #include <tcp.hpp>
  #include <userdir.hpp>
  
-@@ -52,6 +67,7 @@
+@@ -52,6 +68,7 @@
  #include <chrono>
  #include <cmath>
  #include <csignal>
@@ -2622,7 +2623,7 @@ index 7906cf1..6477ca4 100644
  #include <cstddef>
  #include <cstdint>
  #include <cstdlib>
-@@ -158,6 +174,7 @@ std::string crash_notes_from_environment() {
+@@ -158,6 +175,7 @@ std::string crash_notes_from_environment() {
  #endif
  }
  
@@ -2630,7 +2631,7 @@ index 7906cf1..6477ca4 100644
  void sentry_log_sink(d2d::log::Level level, std::string_view line) {
      const std::string message(line);
      auto breadcrumb = sentry_value_new_breadcrumb("default", message.c_str());
-@@ -336,6 +353,18 @@ private:
+@@ -336,6 +354,18 @@ private:
      std::thread worker_;
  };
  
@@ -2649,7 +2650,7 @@ index 7906cf1..6477ca4 100644
  // Set by main() before entering the loop — a lazy way to plumb --start-*
  // through without threading extra parameters everywhere.
  static std::string g_start_screen;
-@@ -405,11 +434,21 @@ static Screen parse_screen(std::string_view text) {
+@@ -405,11 +435,21 @@ static Screen parse_screen(std::string_view text) {
  // pattern (FUN_004f6190 in game.exe): compute time budget remaining,
  // Sleep 1..5ms if we're ahead. Without this, an unlucky vsync miss or a
  // windowed compositor that skips vsync sends us into a 100% CPU spin.
@@ -2674,7 +2675,7 @@ index 7906cf1..6477ca4 100644
      } else {
          // Even when we blew the budget, yield 1ms so we don't monopolise
          // the scheduler.
-@@ -436,6 +475,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -436,6 +476,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
      Window win;
      if (!win.open(int(kScreenWidth), int(kScreenHeight), g_scale, g_fullscreen, g_widescreen, g_widescreen ? 1066 : 0)) { SDL_Quit(); return 1; }
      SentryFrameAttachment crash_frame;
@@ -2682,7 +2683,7 @@ index 7906cf1..6477ca4 100644
      if (sentry_is_enabled()) {
          auto graphics = sentry_value_new_object();
          sentry_value_set_by_key(graphics, "renderer",
-@@ -457,8 +497,9 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -457,8 +498,9 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
          }
          sentry_set_context("graphics", graphics);
      }
@@ -2693,7 +2694,7 @@ index 7906cf1..6477ca4 100644
      // The title shows while finish_scene loads the rest (only the menus'
      // part of the scene is read here); then the menus take input.
      // ponytail: input waits too (a few hundred ms); clicks in that time are dropped.
-@@ -466,21 +507,52 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -466,21 +508,52 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
      const bool title_first = (g_start_screen.empty() && !g_video) || g_start_screen == "title";
      const auto boot_title = scene && title_first ? std::optional<TitleUI>(title_ui(*scene)) : std::nullopt;
      while (loading.valid() && loading.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
@@ -2750,7 +2751,7 @@ index 7906cf1..6477ca4 100644
      audio.music_volume = g_music_volume;
      audio.apply_volume();
      if (scene)
-@@ -538,9 +610,16 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -538,9 +611,16 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
      Mouse  mouse;
      Gamepads gamepads;
      pad::Mapper pad_mapper;
@@ -2767,7 +2768,7 @@ index 7906cf1..6477ca4 100644
      bool pad_in_use = false, pad_was_field = false, pad_cursor_hidden = false;   // the pad was the last to act; its field mode
      TitleUI title = scene ? title_ui(*scene) : TitleUI{};
      TitleUI other_multiplayer = scene ? other_multiplayer_ui(*scene) : TitleUI{};
-@@ -552,6 +631,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -552,6 +632,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
      // — the last two entries of the char-select master table, shared
      // with char-create by convention (see char-create-table.md).
      CharCreateUI character;
@@ -2775,7 +2776,7 @@ index 7906cf1..6477ca4 100644
      if (scene) {
          auto tbl_label = [&](std::uint16_t id, const char* fallback) {
              if (auto found = lookup_string(*scene, id)) return u16_to_latin1(*found);
-@@ -616,6 +696,8 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -616,6 +697,8 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                                   &scene->medium_button,
                                   Screen::InGame, /*do_switch=*/false };
          csu.popup_ok   = Button{ 351, rec_top(337, 32), 96, 32, nullptr, &scene->cancel_button };
@@ -2784,7 +2785,7 @@ index 7906cf1..6477ca4 100644
      }
  
      const auto start_ticks = SDL_GetTicks();
-@@ -626,13 +708,24 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -626,13 +709,24 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
      // IMKCFRunLoopWakeUpReliable"). It was left on permanently as a
      // beachball suspect; that beachball was the pan-left float loop.
      bool text_active = false;
@@ -2810,7 +2811,7 @@ index 7906cf1..6477ca4 100644
      // A joined game: the host keeps the character and sends its save back
      // (B3) now and then and on leaving; each whole one goes to disk
      // (FUN_0045c520 writes <save dir><name>.d2s).
-@@ -649,14 +742,26 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -649,14 +743,26 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
          // --start-screen ingame: a new character of the class and name given,
          // made as char-create's OK makes one (unsaved until the game saves).
          character.character_class = kUiToSaveClass[std::size_t(std::max(character.selected, 0))];
@@ -2838,7 +2839,7 @@ index 7906cf1..6477ca4 100644
      }
      std::array<bool, 8> frontend_played{};   // title-screen ambience picks
      std::uint32_t last_ms = 0;
-@@ -668,7 +773,8 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -668,7 +774,8 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
      std::atomic<std::uint32_t> current_phase{std::uint32_t(MainPhase::Idle)};
      g_current_phase_ptr = &current_phase;
      std::atomic<bool> watchdog_stop{false};
@@ -2848,7 +2849,7 @@ index 7906cf1..6477ca4 100644
          std::uint32_t last_reported = 0;
          while (!watchdog_stop.load(std::memory_order_relaxed)) {
              std::this_thread::sleep_for(std::chrono::milliseconds(250));
-@@ -684,10 +790,32 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -684,10 +791,32 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
          }
      });
  
@@ -2881,7 +2882,7 @@ index 7906cf1..6477ca4 100644
          // Signal-driven quit — Ctrl-C / SIGTERM. The atomic write from
          // d2d_sigint_handler is polled here; SDL_EVENT_QUIT and window
          // close still work through handle_sdl_events.
-@@ -695,7 +823,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -695,7 +824,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
          const std::uint32_t frame_start_ms = std::uint32_t(SDL_GetTicks());
          // Toggled inside the `input` timing window, so any IME cost of the
          // switch itself shows up there.
@@ -2890,7 +2891,7 @@ index 7906cf1..6477ca4 100644
                             || (screen == Screen::TcpIp && tcpip.box_open); want != text_active) {
              if (want) SDL_StartTextInput(win.window);
              else      SDL_StopTextInput(win.window);
-@@ -703,27 +831,56 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -703,27 +832,56 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
          }
          heartbeat_ms.store(frame_start_ms, std::memory_order_relaxed);
  
@@ -2949,7 +2950,7 @@ index 7906cf1..6477ca4 100644
              if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) { pad_in_use = false; mouse_took_over = true; }
              handle_sdl_events(event, mouse, screen, text_this_frame,
                                backspace_this_frame, keys_this_frame, quit);
-@@ -731,43 +888,113 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -731,43 +889,113 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
          {
              // The pad plays as a cursor, clicks and keys through the same paths as the mouse and keyboard.
              const std::uint32_t pad_now = std::uint32_t(SDL_GetTicks());
@@ -3073,7 +3074,7 @@ index 7906cf1..6477ca4 100644
              if (pad_actions.rclick_press && !pad_field)  mouse.rpress_this_frame = true;
              for (const pad::Key pad_key : pad_actions.keys) {
                  // Escape quits from the title screen; B must not be able to close the app there.
-@@ -780,9 +1007,11 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -780,9 +1008,11 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
              }
              town.pad_move = screen == Screen::InGame
                  ? Town::PadMove{ pad_actions.move_x, pad_actions.move_y, pad_actions.move_active,
@@ -3086,7 +3087,7 @@ index 7906cf1..6477ca4 100644
          current_phase.store(std::uint32_t(MainPhase::Devctl),
                              std::memory_order_relaxed);
          if (channel.active()) channel.pump();
-@@ -804,6 +1033,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -804,6 +1034,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
              }
          }
          const std::uint32_t t_after_input = std::uint32_t(SDL_GetTicks());
@@ -3094,7 +3095,7 @@ index 7906cf1..6477ca4 100644
          current_phase.store(std::uint32_t(MainPhase::Render),
                              std::memory_order_relaxed);
          const auto now_ms = std::uint32_t(SDL_GetTicks() - start_ticks);
-@@ -815,7 +1045,12 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -815,7 +1046,12 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
              audio.stop(audio.voice);
          }
          if (screen == Screen::InGame && audio.music.sound < 0) audio.stop(audio.music);
@@ -3107,7 +3108,7 @@ index 7906cf1..6477ca4 100644
          const Screen prev_screen = last_screen;          // the screen as of the last frame
          last_screen = screen;
          // Frontend music (FUN_00516250's music thread + FUN_00514990): on
-@@ -835,8 +1070,10 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -835,8 +1071,10 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
              frontend_played[std::size_t(pick)] = true;
              audio.play_music_path(*scene, kFrontendMusic[pick], -(pick + 1), 1.f, false);
          }
@@ -3119,7 +3120,7 @@ index 7906cf1..6477ca4 100644
              case Screen::Video: {
                  // Next video when none plays or the viewer skips one.
                  const bool skip = mouse.press_this_frame || !keys_this_frame.empty();
-@@ -907,6 +1144,12 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -907,6 +1145,12 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  for (auto& button : title.buttons) update_button(button, mouse, screen, quit);
                  if (screen == Screen::CharSelect) g_join_host = g_cli_join;   // SINGLE PLAYER
                  render_title(framebuffer, *scene, title.buttons, now_ms);
@@ -3132,7 +3133,7 @@ index 7906cf1..6477ca4 100644
                  break;
              case Screen::OtherMultiplayer:
                  for (auto& button : other_multiplayer.buttons) update_button(button, mouse, screen, quit);
-@@ -955,6 +1198,47 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -955,6 +1199,47 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  render_credits(framebuffer, *scene, now_ms);
                  break;
              case Screen::CharSelect: {
@@ -3180,7 +3181,7 @@ index 7906cf1..6477ca4 100644
                  if (!csu.popup.empty()) {   // a failed join's popup takes the input until OK
                      Screen stay = screen;
                      update_button(csu.popup_ok, mouse, stay, quit);
-@@ -970,7 +1254,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -970,7 +1255,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  const int count = int(scene->saves.size());
                  const int max_scroll = charselect_max_scroll(count);
                  int rows = -mouse.wheel;   // wheel up = scroll toward the top
@@ -3189,7 +3190,7 @@ index 7906cf1..6477ca4 100644
                  if (mouse.press_this_frame) {
                      const int slot = charselect_slot_at(mouse.x, mouse.y);
                      if (slot >= 0 && csu.scroll + slot < count) {
-@@ -1011,13 +1295,28 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1011,13 +1296,28 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  }
                  // OK only enters the game with a save picked.
                  csu.ok_btn.do_switch = csu.selected >= 0;
@@ -3219,7 +3220,7 @@ index 7906cf1..6477ca4 100644
                      character.selected   = kSaveClassToUi[header.cls];
                      character.character_class = header.cls;
                      character.name = header.name;
-@@ -1035,8 +1334,17 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1035,8 +1335,17 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                      character.panel = panel_stats(*scene, header, character.items, character.stats);
                      character.expansion = header.expansion();
                      character.header = header;
@@ -3238,7 +3239,7 @@ index 7906cf1..6477ca4 100644
                          town.enter();                            // the World takes the character
                      } else {
                          // --join: the host's game, at its map seed. d2d's World saves
-@@ -1081,15 +1389,52 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1081,15 +1390,59 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                          }
                      }
                  }
@@ -3261,6 +3262,9 @@ index 7906cf1..6477ca4 100644
 +                    // together. Drop reconstructible pixels before that peak.
 +                    scene->release_render_pixels();
 +                    load_act_palettes(*scene, scene->mpqs, pal_act);
++#ifdef D2D_MIYOO
++                    malloc_trim(0);
++#endif
 +                }
 +                ++scene->render_generation;
 +                g_profile_render=(scene->render_generation%4)==0;g_render_profile={};
@@ -3280,7 +3284,11 @@ index 7906cf1..6477ca4 100644
 +                scene->trim_flippy_sprites();
 +                scene->trim_tile_pixels(3*1024*1024);
 +                if (scene->render_generation % 25 == 0)
-+                    scene->compact_inactive_geometry(town.level, scene->render_generation);
++                    if (scene->compact_inactive_geometry(town.level, scene->render_generation)) {
++#ifdef D2D_MIYOO
++                        malloc_trim(0);
++#endif
++                    }
 +                if(g_profile_render)g_render_profile.trim_ns=render_clock_ns()-trim_start; // Only decoded pixels; stable tile/collision references survive.
 +                if (scene) {
 +                    if (!town.inv_open && !town.char_open && !town.stash_open && !town.cube_open && town.store.npc < 0) scene->inv_panel.release_pixels();
@@ -3296,7 +3304,7 @@ index 7906cf1..6477ca4 100644
                  write_save_back();
                  if (town.net_game && town.net_game->closed()) {        // the host's gone: back to the characters, as game.exe's drop
                      d2d::log::warn("net: lost the host; leaving the game");
-@@ -1106,6 +1451,10 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1106,6 +1459,10 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                      town.world.characters = g_no_save ? nullptr : &characters;
                  }
                  if (screen == Screen::CharSelect && scene) {         // left the game (saved): the roster again,
@@ -3307,7 +3315,7 @@ index 7906cf1..6477ca4 100644
                      load_saves(*scene, save_dir);                      // the character just played first
                      csu.selected = scene->saves.empty() ? -1 : 0;
                      csu.scroll = 0;
-@@ -1121,6 +1470,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1121,6 +1478,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  break;
              }
              case Screen::CharCreate: {
@@ -3315,7 +3323,7 @@ index 7906cf1..6477ca4 100644
                  character.appearance.reset();   // a new character wears starting gear
                  character.items.clear();
                  character.stats = {};
-@@ -1143,8 +1493,11 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1143,8 +1501,11 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  character.ok_btn.do_switch = character.selected >= 0 && d2d::net::valid_join_name(character.name);
                  update_button(character.cancel_btn, mouse, screen, quit);
                  update_button(character.ok_btn,     mouse, screen, quit);
@@ -3329,7 +3337,7 @@ index 7906cf1..6477ca4 100644
                  // OK: a new character (CharStats.txt's start), saved at once so
                  // it's on the roster. A name that has a save already is refused.
                  if (screen == Screen::InGame && scene) {
-@@ -1161,7 +1514,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1161,7 +1522,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                          character.corpse.clear();
                          character.appearance.reset();
                          character.panel = panel_stats(*scene, character.header, character.items, character.stats);
@@ -3338,7 +3346,7 @@ index 7906cf1..6477ca4 100644
                          town.enter();
                          town.save();
                          load_saves(*scene, save_dir);
-@@ -1169,9 +1522,24 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1169,9 +1530,24 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  }
                  advance_char_states(character, *scene, now_ms);
                  render_charcreate(framebuffer, *scene, character, now_ms);
@@ -3363,7 +3371,7 @@ index 7906cf1..6477ca4 100644
              // D2's own cursor, drawn into the frame so it scales with the
              // game (the OS pointer is hidden). DC6 frames anchor bottom-
              // left, which puts the fingertip on the hotspot. Palette of
-@@ -1179,28 +1547,51 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1179,28 +1555,51 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
              // ponytail: frame 0 idle, the closed hand (7) while pressed;
              // D2 plays the grab frames in between.
              const int cursor_dx = (fb_width(framebuffer) - int(kScreenWidth)) / 2;
@@ -3422,7 +3430,7 @@ index 7906cf1..6477ca4 100644
          const std::uint32_t t_after_render = std::uint32_t(SDL_GetTicks());
          // Skip GPU work when the window is minimized — Metal's swapchain
          // stalls if we keep pushing frames to a hidden drawable, which
-@@ -1210,13 +1601,24 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1210,13 +1609,24 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
          if (!(wflags & SDL_WINDOW_MINIMIZED)) {
              current_phase.store(std::uint32_t(MainPhase::Upload),
                                  std::memory_order_relaxed);
@@ -3453,7 +3461,7 @@ index 7906cf1..6477ca4 100644
          }
          const std::uint32_t t_after_present = std::uint32_t(SDL_GetTicks());
          if (++frame_count == 1) d2d::log::info("First frame presented at {} ms after launch.", d2d::log::ms());
-@@ -1232,11 +1634,24 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1232,11 +1642,24 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
          const std::uint32_t dt_input   = t_after_input   - frame_start_ms;
          const std::uint32_t dt_render  = t_after_render  - t_after_input;
          const std::uint32_t dt_present = t_after_present - t_after_render;
@@ -3478,7 +3486,7 @@ index 7906cf1..6477ca4 100644
          ++stat_frames;
          stat_render_sum  += dt_render;
          stat_present_sum += dt_present;
-@@ -1257,6 +1672,19 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1257,6 +1680,19 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  "alive: {} frames/5s | input max={} | render avg={} max={} | present avg={} max={} | screen={} cam=({},{})",
                  stat_frames, stat_input_max, avg_r, stat_render_max, avg_p, stat_present_max,
                  int(screen), int(town.player.x), int(town.player.y));
@@ -3498,7 +3506,7 @@ index 7906cf1..6477ca4 100644
              stat_frames = 0;      stat_input_max = 0;
              stat_render_sum = 0;  stat_render_max = 0;
              stat_present_sum = 0; stat_present_max = 0;
-@@ -1264,14 +1692,14 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1264,14 +1700,14 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
          }
          current_phase.store(std::uint32_t(MainPhase::PaceDelay),
                              std::memory_order_relaxed);
@@ -3515,7 +3523,7 @@ index 7906cf1..6477ca4 100644
      g_current_phase_ptr = nullptr;
      gamepads.close();   // before SDL goes away, not at scope exit
      SDL_Quit();
-@@ -1299,7 +1727,10 @@ extern "C" void d2d_sigint_handler(int) {
+@@ -1299,7 +1735,10 @@ extern "C" void d2d_sigint_handler(int) {
      if (g_sigint_count >= 2) _exit(130);
  }
  
@@ -3527,7 +3535,7 @@ index 7906cf1..6477ca4 100644
      // Ctrl-C and SIGTERM set the loop-quit flag instead of terminating
      // mid-frame. SIGPIPE gets ignored so a closed devctl client doesn't
      // kill the game.
-@@ -1330,6 +1761,9 @@ int main(int argc, char** argv) {
+@@ -1330,6 +1769,9 @@ int main(int argc, char** argv) {
      std::string devctl_path;
      fs::path    data_dir;
      bool        headless = false;
@@ -3537,7 +3545,7 @@ index 7906cf1..6477ca4 100644
      bool        send_crash_reports = false;
      bool        enable_crash_test = false;
      std::string start_screen;   // "title" | "credits" | "charcreate" | "ingame"
-@@ -1341,6 +1775,9 @@ int main(int argc, char** argv) {
+@@ -1341,6 +1783,9 @@ int main(int argc, char** argv) {
      std::uint32_t map_seed = std::random_device{}();   // --seed fixes it (3 puts the Blood Moor east, townE1)
  
      CLI::App app{"d2d — Diablo II re-implementation"};
@@ -3547,7 +3555,7 @@ index 7906cf1..6477ca4 100644
      app.add_option("--seed", map_seed, "Map seed (act 1 layout and the Blood Moor)");
      app.add_option("--devctl", devctl_path,
                     "Unix-socket dev-control channel path");
-@@ -1381,7 +1818,7 @@ int main(int argc, char** argv) {
+@@ -1381,7 +1826,7 @@ int main(int argc, char** argv) {
      // d2d's own changes to game.exe (deviations.md), each on by default:
      // --toggle trans_roof=off,... Names in kToggles.
      std::string toggles;
@@ -3556,7 +3564,7 @@ index 7906cf1..6477ca4 100644
      app.add_flag  ("--no-video", no_video, "Skip the startup cinematics");
      std::string join_host, game_exe, log_level = "info";
      app.add_option("--log-level", log_level, "error, warning, info, debug or trace");
-@@ -1426,6 +1863,14 @@ int main(int argc, char** argv) {
+@@ -1426,6 +1871,14 @@ int main(int argc, char** argv) {
          data_dir = found.dir;
          d2d::log::info("  Data dir: {} ({})", data_dir.string(), found.from);
      }
@@ -3571,7 +3579,7 @@ index 7906cf1..6477ca4 100644
      // An explicit patch layer wins over the install's own patch_d2.mpq:
      // $D2_PATCH_INSTALLER (the tests' convention), else `patch =`.
      const char* patch_env = std::getenv("D2_PATCH_INSTALLER");
-@@ -1433,10 +1878,29 @@ int main(int argc, char** argv) {
+@@ -1433,10 +1886,29 @@ int main(int argc, char** argv) {
  
      std::vector<std::uint8_t> framebuffer(std::size_t(kScreenWidth) * kScreenHeight * 4, 0);
      for (std::size_t i = 3; i < framebuffer.size(); i += 4) framebuffer[i] = 0xFF;
@@ -3602,7 +3610,7 @@ index 7906cf1..6477ca4 100644
  
      std::atomic<std::uint64_t> frame_count{0};
      std::atomic<bool>          quit{false};
-@@ -1464,8 +1928,10 @@ int main(int argc, char** argv) {
+@@ -1464,8 +1936,10 @@ int main(int argc, char** argv) {
          if (args.size() != 2 || args[1] != "CONFIRM_CRASH")
              return std::string("err usage: crash-test CONFIRM_CRASH\n");
          d2d::log::warn("Triggering the explicitly requested Sentry crash test.");
@@ -3613,7 +3621,7 @@ index 7906cf1..6477ca4 100644
          return std::string("err Sentry crash test unexpectedly returned\n");
      });
      channel.listen(devctl_path);
-@@ -1475,7 +1941,6 @@ int main(int argc, char** argv) {
+@@ -1475,7 +1949,6 @@ int main(int argc, char** argv) {
      {
          static const std::pair<std::string_view, bool*> kToggles[] = {
              { "trans_roof", &g_roof_cutout },   // the see-through circle in roofs round the player
@@ -3621,7 +3629,7 @@ index 7906cf1..6477ca4 100644
              { "autoparty", &g_autoparty },      // a joined game: invite the others, accept their invites
          };
          std::string_view rest = toggles;
-@@ -1487,7 +1952,7 @@ int main(int argc, char** argv) {
+@@ -1487,7 +1960,7 @@ int main(int argc, char** argv) {
              const auto name = item.substr(0, equals_at), value = equals_at == std::string_view::npos ? std::string_view("on") : item.substr(equals_at + 1);
              const auto toggle = std::ranges::find(kToggles, name, &std::pair<std::string_view, bool*>::first);
              if (toggle == std::end(kToggles) || (value != "on" && value != "off")) {
@@ -3630,7 +3638,7 @@ index 7906cf1..6477ca4 100644
                  continue;
              }
              *toggle->second = value == "on";
-@@ -1515,7 +1980,11 @@ int main(int argc, char** argv) {
+@@ -1515,7 +1988,11 @@ int main(int argc, char** argv) {
      if (cfg.contains("music_volume")) g_music_volume = std::clamp(std::atoi(cfg["music_volume"].c_str()), 0, 100);
  
      if (headless) {
@@ -3643,7 +3651,7 @@ index 7906cf1..6477ca4 100644
              d2d::log::info("--headless with no --devctl has nothing to do. exiting.");
              return 0;
          }
-@@ -1528,4 +1997,7 @@ int main(int argc, char** argv) {
+@@ -1528,4 +2005,7 @@ int main(int argc, char** argv) {
          if (!std::getenv("ALSOFT_DRIVERS")) SDL_setenv_unsafe("ALSOFT_DRIVERS", "null", 1);   // openal-soft's silent backend
      }
      return run_windowed(framebuffer, scene, loading, save_dir, channel, frame_count, quit);
@@ -8863,10 +8871,10 @@ index da144b6..ab69083 100644
              // two Bridge rooms on up from it (no set_def), the forge swapped
              // in on a roll, then a LavaX room on all eight sides of every
 diff --git a/components/drlg/outdoor.hpp b/components/drlg/outdoor.hpp
-index 34d8183..b28eb1c 100644
+index 34d8183..7faf100 100644
 --- a/components/drlg/outdoor.hpp
 +++ b/components/drlg/outdoor.hpp
-@@ -22,14 +22,83 @@
+@@ -22,14 +22,86 @@
  #include <utility>
  #include <vector>
  
@@ -8883,7 +8891,8 @@ index 34d8183..b28eb1c 100644
 +        std::size_t unpacked = 0;
 +        std::function<std::optional<std::vector<std::byte>>()> load;
 +        std::unique_ptr<d2d::ds1::Map> map;
-+        std::once_flag once;
++        bool loaded = false;
++        std::mutex mutex;
 +    };
 +    std::shared_ptr<State> state_;
 +    const d2d::ds1::Map* borrowed_ = nullptr;
@@ -8906,25 +8915,27 @@ index 34d8183..b28eb1c 100644
 +    static LazyMap deferred(std::function<std::optional<std::vector<std::byte>>()> load) {
 +        LazyMap out; out.state_ = std::make_shared<State>(); out.state_->load = std::move(load); return out;
 +    }
-+    // Only at a game boundary, after joining all builders and destroying all
-+    // levels which borrow map pointers. Encoded-only/borrowed maps cannot reload.
++    // Release decoded DS1 storage when no caller holds a raw Map pointer
++    // (between builds / at level or act compaction). Encoded-only/borrowed maps cannot reload.
 +    void release_deferred() const {
 +        if (!state_ || !state_->load) return;
++        std::lock_guard lock(state_->mutex);
 +        state_->map.reset();
-+        std::destroy_at(&state_->once);
-+        std::construct_at(&state_->once);
++        state_->loaded = false;
 +    }
 +    explicit operator bool() const { return get() != nullptr; }
 +    const d2d::ds1::Map* operator->() const { return get(); }
 +    const d2d::ds1::Map& operator*() const { return *get(); }
 +    const d2d::ds1::Map* get() const {
 +        if (!state_) return borrowed_;
-+        std::call_once(state_->once, [&] {
++        std::lock_guard lock(state_->mutex);
++        if (!state_->loaded) {
++            state_->loaded = true;
 +            try {
 +                std::vector<std::byte> bytes;
 +                if (state_->load) {
 +                    auto read = state_->load();
-+                    if (!read) return;
++                    if (!read) return nullptr;
 +                    bytes = std::move(*read);
 +                } else bytes.reserve(state_->unpacked);
 +                for (std::size_t at = 0; at < state_->bytes.size();) {
@@ -8934,9 +8945,9 @@ index 34d8183..b28eb1c 100644
 +                    else { bytes.insert(bytes.end(), state_->bytes.begin() + std::ptrdiff_t(at), state_->bytes.begin() + std::ptrdiff_t(at + count)); at += count; }
 +                }
 +                state_->map = std::make_unique<d2d::ds1::Map>(bytes);
-+            } catch (const std::bad_alloc&) { throw; } catch (...) {}
++            } catch (const std::bad_alloc&) { state_->loaded = false; throw; } catch (...) {}
 +            std::vector<std::byte>().swap(state_->bytes);
-+        });
++        }
 +        return state_->map.get();
 +    }
 +};
@@ -8951,7 +8962,7 @@ index 34d8183..b28eb1c 100644
      int populate = 1;                                   // LvlPrest Populate (0: its rooms flagged 0x800000, FUN_00666680)
      int logicals = 0;                                   // LvlPrest Logicals (1: areas by walls, FUN_0066d110)
      int animate = 0;                                    // LvlPrest Animate (1: its animated tiles keep every frame, FUN_0066d440)
-@@ -37,10 +106,10 @@ struct Preset {
+@@ -37,10 +109,10 @@ struct Preset {
  };
  // LvlSub.txt, one row: the stamp sheet and its odds per theme.
  struct Sub {
@@ -8964,7 +8975,7 @@ index 34d8183..b28eb1c 100644
  };
  struct OutdoorData {
      std::unordered_map<int, Preset> presets;           // by Def
-@@ -1096,6 +1165,245 @@ struct Gen {
+@@ -1096,6 +1168,245 @@ struct Gen {
          for (int i = 0; i < 25; ++i)
              place((i % 5) * 3, (i / 5) * 3, kChaosPresets[std::size_t(i)], -1, false);
      }
@@ -9210,7 +9221,7 @@ index 34d8183..b28eb1c 100644
      void fills() {
          auto any = [&](int def) { anywhere(def, -1, 0, 0xf); };
          switch (level.rect.level) {
-@@ -1294,13 +1602,20 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
+@@ -1294,13 +1605,20 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
      const bool wild = id >= level_ids::kBloodMoor && id <= level_ids::kTamoeHighland;
      const bool desert = gen.is_desert(), act3 = id >= level_ids::kSpiderForest && id <= level_ids::kTravincal;
      const bool act4 = gen.is_mesa() || gen.is_chaos();
@@ -9232,7 +9243,7 @@ index 34d8183..b28eb1c 100644
      } else if (act4) {                                                                    // FUN_0067e890: the sanctuary has no borders
          gen.contacts();
          if (gen.is_chaos()) gen.lay_chaos();
-@@ -1362,7 +1677,7 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
+@@ -1362,7 +1680,7 @@ inline Outdoor generate_outdoor(const OutdoorData& data, const OutdoorLevel& lev
                  if (!preset) { gen.note("drlg: LvlPrest def " + std::to_string(def) + " missing"); continue; }
                  (void)gen.seed(preset->files);                   // FUN_00666ed0: rolled, then replaced
                  const int file = int((flags >> 16) & 0xf);
@@ -9779,7 +9790,7 @@ index 046bd9e..75f8cb6 100644
      }
      return candidates;
 diff --git a/components/ds1/ds1.hpp b/components/ds1/ds1.hpp
-index 1116448..15fccfd 100644
+index 1116448..53ab639 100644
 --- a/components/ds1/ds1.hpp
 +++ b/components/ds1/ds1.hpp
 @@ -59,8 +59,6 @@ struct Tile {
@@ -9791,6 +9802,15 @@ index 1116448..15fccfd 100644
  };
  
  struct Layer {
+@@ -94,7 +92,7 @@ public:
+         const auto cells = std::size_t(width) * std::size_t(height);
+         walls_.assign(std::size_t(walls), Layer{ std::vector<Tile>(cells) });
+         floors_.assign(std::size_t(floors), Layer{ std::vector<Tile>(cells) });
+-        shadows_.assign(1, Layer{ std::vector<Tile>(cells) });
++        if (walls > 0 || floors > 0) shadows_.assign(1, Layer{ std::vector<Tile>(cells) });
+     }
+ 
+     // A tile dword and back (lossless; walls keep their orientation apart).
 diff --git a/components/dt1/dt1.hpp b/components/dt1/dt1.hpp
 index 5515504..4206c72 100644
 --- a/components/dt1/dt1.hpp
@@ -16390,7 +16410,7 @@ index 2287d6f..c14f878 100644
      // ticks, its aurastats (toblock dm56) on the player.
      // ponytail: the aura events (+0x84) and the passive part
 diff --git a/components/game/gamedata.cpp b/components/game/gamedata.cpp
-index 38ac389..c1677fb 100644
+index 38ac389..b4e4128 100644
 --- a/components/game/gamedata.cpp
 +++ b/components/game/gamedata.cpp
 @@ -24,6 +24,12 @@
@@ -16504,7 +16524,7 @@ index 38ac389..c1677fb 100644
      }
      npc.size_x = std::atoi(std::string(objects.get(row, "SizeX")).c_str());
      npc.size_y = std::atoi(std::string(objects.get(row, "SizeY")).c_str());
-@@ -618,15 +647,153 @@ void find_spawn_spots(Level& level) {
+@@ -618,15 +647,168 @@ void find_spawn_spots(Level& level) {
          }
  }
  
@@ -16613,14 +16633,24 @@ index 38ac389..c1677fb 100644
 +    std::vector<std::uint8_t>{}.swap(tile_walk);
 +}
 +
-+void GameData::compact_inactive_geometry(const Level* current, std::uint64_t generation) const {
++void GameData::release_deferred_presets() const {
++    if (!builder || !builder->act1) return;
++    std::unique_lock lock(builder->mutex, std::try_to_lock);
++    if (!lock.owns_lock()) return;
++    auto& assets = *builder->act1;
++    for (const auto& [id, preset] : assets.data.presets)
++        for (const auto& map : preset.maps) map.release_deferred();
++    for (const auto& sub : assets.data.subs) sub.map.release_deferred();
++}
++
++bool GameData::compact_inactive_geometry(const Level* current, std::uint64_t generation) const {
 +    const Level* oldest = nullptr;
 +    for (const auto& [id, level] : levels) {
 +        if (!level || level.get() == current || generation - level->last_geometry_use < 120) continue;
 +        if (level->picks.offsets.empty() && level->tile_walk.empty() && level->walk.empty()) continue;
 +        if (!oldest || level->last_geometry_use < oldest->last_geometry_use) oldest = level.get();
 +    }
-+    if (!oldest) return;
++    if (!oldest) return false;
 +    // Leave time before reattempting a level that is too small to compress or
 +    // whose compression could not get scratch memory.
 +    oldest->last_geometry_use = generation;
@@ -16628,7 +16658,10 @@ index 38ac389..c1677fb 100644
 +        oldest->compact_geometry();
 +    } catch (const std::bad_alloc&) {
 +        // Each buffer is left intact until its compact replacement is ready.
++        return false;
 +    }
++    release_deferred_presets();
++    return true;
 +}
 +
 +void GameData::compact_act_geometry(int act) const {
@@ -16637,6 +16670,7 @@ index 38ac389..c1677fb 100644
 +        try { level->compact_geometry(); }
 +        catch (const std::bad_alloc&) { return; }
 +    }
++    release_deferred_presets();
 +}
 +
  void finish_level(Level& level) {
@@ -16652,15 +16686,16 @@ index 38ac389..c1677fb 100644
      // carry the real picks (Level::picks) and use those instead.
 -    for (const auto& dt1 : level.dt1s)
 -        for (const auto& tile : dt1.tiles()) level.tile_lookup.try_emplace(tile_key(tile.style, tile.sequence, tile.type), &tile);
-+    // Populate tile_lookup once per level (dt1s never change across relevel calls).
-+    if (level.tile_lookup.empty()) {
++    // Generated levels use Level::picks for both rendering and collision;
++    // only populate tile_lookup eagerly for non-generated levels (Act I town).
++    if (level.picks.empty() && level.tile_lookup.empty()) {
 +        for (const auto& dt1 : level.dt1s)
 +            for (const auto& tile : dt1.tiles()) level.tile_lookup.try_emplace(tile_key(tile.style, tile.sequence, tile.type), &tile);
 +    }
      // Collision grid from the same tiles the renderer draws: floors
      // (type 0) and walls/objects, but not shadows (13) or roofs (15).
      // A tile's 25 DT1 subtile flags OR straight into the grid, rows stored
-@@ -637,28 +804,59 @@ void finish_level(Level& level) {
+@@ -637,28 +819,59 @@ void finish_level(Level& level) {
      const int walk_width = map.width() * 5;
      level.walk.assign(std::size_t(walk_width) * std::size_t(map.height()) * 5, 0);
      auto stamp_tile = [&](int cell_x, int cell_y, const d2d::dt1::Tile& tile) {
@@ -16708,13 +16743,13 @@ index 38ac389..c1677fb 100644
 +                        prev_stamp = pick.stamp;
 +                    }
 +                    cell_mask |= pick.cell;
-+                }
+                 }
 +                if (cell_mask) {
 +                    for (int row = 0; row < 5; ++row) {
 +                        auto* dst = level.walk.data() + std::size_t(cell_y * 5 + row) * std::size_t(walk_width) + std::size_t(cell_x * 5);
 +                        dst[0] |= cell_mask; dst[1] |= cell_mask; dst[2] |= cell_mask; dst[3] |= cell_mask; dst[4] |= cell_mask;
 +                    }
-                 }
++                }
 +            }
          for (const auto& patch : level.patches)
              for (int k = 0; k < 25; ++k) {
@@ -16727,7 +16762,7 @@ index 38ac389..c1677fb 100644
          return;
      }
      for (int cell_y = 0; cell_y < map.height(); ++cell_y)
-@@ -675,12 +873,49 @@ void finish_level(Level& level) {
+@@ -675,12 +888,49 @@ void finish_level(Level& level) {
                  if (cell.wall_type == 3) stamp(cell_x, cell_y, cell.style, cell.sequence, 4);   // a corner's second tile (FUN_0066e9b0)
              }
          }
@@ -16780,7 +16815,7 @@ index 38ac389..c1677fb 100644
      std::vector<std::pair<const d2d::drlg::Dt1File*, std::string>> files;
      for (std::size_t row = 0; row < assets.lvl_types.size(); ++row)
          if (d2d::drlg::to_int(assets.lvl_types.get(row, "Id"), -1) == type)
-@@ -690,9 +925,9 @@ LevelDt1s load_level_dt1s(Level& level, d2d::mpq::Stack& mpqs, d2d::drlg::Outdoo
+@@ -690,9 +940,9 @@ LevelDt1s load_level_dt1s(Level& level, d2d::mpq::Stack& mpqs, d2d::drlg::Outdoo
          if (dt1s.heads.always[k]) files.emplace_back(dt1s.heads.always[k], std::array{ "Act1/Outdoors/Blank.dt1", "Act1/Barracks/InvisWal.dt1", "Act1/Barracks/Warp.dt1" }[k]);
      level.dt1s.reserve(files.size());                      // archive points into it
      for (const auto& [file_key, file] : files) {
@@ -16793,7 +16828,7 @@ index 38ac389..c1677fb 100644
      }
      return dt1s;
  }
-@@ -782,18 +1017,31 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
+@@ -782,18 +1032,31 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
      const auto own = made.size();
      auto built = d2d::drlg::level_room_tiles(made, level.plain, assets.data, dt1s.heads, level.id, d2d::drlg::warp_slots(assets, level.id), notes, order, std::move(outside), up_count);
      const int width = level.ds1.width(), height = level.ds1.height();
@@ -16833,7 +16868,7 @@ index 38ac389..c1677fb 100644
      };
      // FUN_0066db20's tile flags as FUN_0064c790 stamps them (2 / 0x40 / 0x80: 0x10, 0x01, 0x04).
      auto cell_of = [](std::uint32_t word) { return std::uint8_t((word & 0x10000000u ? 0x10 : 0) | (word & 0x20000u ? 0x01 : 0) | (word & 0x10000u ? 0x04 : 0)); };
-@@ -810,27 +1058,52 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
+@@ -810,27 +1073,56 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
          if (holding >= 0 && step_of(holding) < step && (at->old_file != at->file || at->old_index != at->index))
              level.patches.push_back({ tile.x, tile.y, tile_of(at->old_file, at->old_index), tile_of(at->file, at->index) });
      }
@@ -16845,8 +16880,12 @@ index 38ac389..c1677fb 100644
 +    auto share_cursor = shares.begin();
 +    auto drawn_tile = [&](std::size_t owner, const d2d::drlg::PlacedTile& tile) {
 +        auto drawn = tile_of(tile.file, tile.index);
-+        if (!drawn && owner >= own)
++        if (!drawn && owner >= own) {
++            if (level.tile_lookup.empty())
++                for (const auto& dt1 : level.dt1s)
++                    for (const auto& entry : dt1.tiles()) level.tile_lookup.try_emplace(tile_key(entry.style, entry.sequence, entry.type), &entry);
 +            if (const auto found = level.tile_lookup.find(tile_key(int((tile.word >> 20) & 0x3f), int((tile.word >> 8) & 0xff), tile.orient)); found != level.tile_lookup.end()) drawn = found->second;
++        }
 +        return drawn;
 +    };
 +    std::vector<std::uint32_t> counts(std::size_t(width) * std::size_t(height));
@@ -16895,7 +16934,7 @@ index 38ac389..c1677fb 100644
          }
      return built;
  }
-@@ -875,6 +1148,12 @@ void relevel(Level& level, const std::vector<std::size_t>& came_up, const GameDa
+@@ -875,6 +1167,12 @@ void relevel(Level& level, const std::vector<std::size_t>& came_up, const GameDa
      if (outside.empty() && up_count == level.laid_up && (order == level.laid || (level.laid.empty() && std::ranges::is_sorted(order) && order.size() == count))) return;
      const auto start_ms = d2d::log::ms();
      std::vector<std::string> notes;
@@ -16908,7 +16947,7 @@ index 38ac389..c1677fb 100644
      const auto built = lay_tiles(level, level.rooms, order, notes, std::move(outside), up_count);
      for (const auto& room : built)
          if (room.seed) {
-@@ -909,7 +1188,7 @@ std::size_t set_level_tiles(Level& level, const d2d::drlg::OutdoorAssets& assets
+@@ -909,7 +1207,7 @@ std::size_t set_level_tiles(Level& level, const d2d::drlg::OutdoorAssets& assets
      level.plain = plain;
      const auto built = lay_tiles(level, made, {}, notes);
      std::size_t placed = 0;
@@ -16917,7 +16956,7 @@ index 38ac389..c1677fb 100644
      level.room1_seeds.assign(made.size(), 0);
      level.nopop_rooms.assign(made.size(), false);
      level.room_areas.assign(made.size(), {});
-@@ -998,7 +1277,7 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
+@@ -998,12 +1296,14 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
      const auto outdoor_level = d2d::rules::level_ids::act_of(level.id) == 2 ? d2d::drlg::act3_outdoor_level(assets.levels, game_data.act3_layout, level.id)
                                                                              : d2d::drlg::outdoor_level(assets.levels, game_data.layout_of(level.id), level.id);
      if (outdoor_level.rect.width == 0) { d2d::log::warn("{}: the layout didn't place it", level.name); return false; }
@@ -16926,7 +16965,15 @@ index 38ac389..c1677fb 100644
      assets.data.dt1s = &dt1s.heads;                          // stamps pick their shadows as they go (game.exe's rolls)
      auto outdoor = d2d::drlg::generate_outdoor(assets.data, outdoor_level, d2d::drlg::level_seed(game_data.map_seed, level.id));
      assets.data.dt1s = nullptr;
-@@ -1015,6 +1294,11 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
+     auto notes = outdoor.notes;
+-    level.ds1 = std::move(outdoor.tiles);
++    // Generated outdoor levels render and collide via level.picks; retain only
++    // the DS1 dimensions so unused 6-layer cell grids (~0.5-1 MiB/level) are freed.
++    level.ds1 = d2d::ds1::Map(outdoor.tiles.width(), outdoor.tiles.height(), 0, 0);
+     level.world_x = outdoor_level.rect.x;
+     level.world_y = outdoor_level.rect.y;
+     const auto placed = set_level_tiles(level, assets, dt1s, outdoor.rooms, outdoor.plain, notes);
+@@ -1015,6 +1315,11 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
      for (const auto& room : outdoor.rooms)
          level.road_rooms.push_back(room.kind == 1 && (outdoor.g2c[std::size_t(room.y / 8 * outdoor.cells_wide + room.x / 8)] & 0x80));
      level.rooms = std::move(outdoor.rooms);
@@ -16938,8 +16985,12 @@ index 38ac389..c1677fb 100644
      for (const auto& note : notes) d2d::log::info("  not implemented: {}", note);
      d2d::log::info("  {}: {}x{} tiles at ({}, {}), {} roads, {} tilesets, {} picked tiles, {} warp tiles, map seed {}", level.name,
                     level.ds1.width(), level.ds1.height(), level.world_x, level.world_y, outdoor.roads.size(), level.dt1s.size(), placed,
-@@ -1061,7 +1345,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
-     level.ds1 = d2d::ds1::Map(width, height, 4, 2);
+@@ -1058,10 +1363,10 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
+                              : d2d::drlg::generate_maze(assets.data, maze, level.id, size_x, size_y, seed, game_data.difficulty, notes, court_file, &rect);
+     int width = 0, height = 0;
+     for (const auto& room : made) { width = std::max(width, room.x + room.width); height = std::max(height, room.y + room.height); }
+-    level.ds1 = d2d::ds1::Map(width, height, 4, 2);
++    level.ds1 = d2d::ds1::Map(width, height, 0, 0);
      level.world_x = rect[0];
      level.world_y = rect[1];
 -    const auto dt1s = load_level_dt1s(level, mpqs, assets, level.type, game_data.tile_pixels ? d2d::dt1::Pixels::decode : d2d::dt1::Pixels::skip);
@@ -16947,7 +16998,7 @@ index 38ac389..c1677fb 100644
      const auto placed = set_level_tiles(level, assets, dt1s, made, {}, notes);
      level.rooms = std::move(made);
      for (const auto& note : notes) d2d::log::info("  not implemented: {}", note);
-@@ -1076,7 +1360,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
+@@ -1076,7 +1381,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
  std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBuilder& builder, int id) {
      const auto start_ms = d2d::log::ms();
      std::lock_guard lock(builder.mutex);
@@ -16956,7 +17007,7 @@ index 38ac389..c1677fb 100644
      auto& assets = *builder.act1;
      const auto row = d2d::drlg::level_row(assets.levels, id);
      if (!row) return nullptr;
-@@ -1093,6 +1377,7 @@ std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBui
+@@ -1093,6 +1398,7 @@ std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBui
          if (num(builder.levels.get(row_index, "Id")) != id) continue;
          auto text = [&](std::string column) { return builder.levels.get(row_index, column); };
          level->layer = num(text("Layer"));
@@ -16964,7 +17015,7 @@ index 38ac389..c1677fb 100644
          level->light = level_light(text("Intensity"), text("Red"), text("Green"), text("Blue"));
          level->rain = text("Rain") == "1";
          level->teleport = d2d::drlg::to_int(text("Teleport"), 1);
-@@ -1191,13 +1476,20 @@ std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int
+@@ -1191,13 +1497,20 @@ std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int
  void GameData::want_level(int id) const {
      if (!builder || !builder->act1 || id == town.id || levels.contains(id) || builder->jobs.contains(id)
          || !std::ranges::contains(kBuiltLevels, id)) return;
@@ -16986,7 +17037,7 @@ index 38ac389..c1677fb 100644
              install_level(*this, job->first, finish_job(job->second, job->first));
              job = builder->jobs.erase(job);
          } else ++job;
-@@ -1207,6 +1499,7 @@ const Level* GameData::level(int id) const {
+@@ -1207,6 +1520,7 @@ const Level* GameData::level(int id) const {
      if (id == town.id) return &town;
      if (const auto found = levels.find(id); found != levels.end()) return found->second.get();
      want_level(id);
@@ -16994,7 +17045,7 @@ index 38ac389..c1677fb 100644
      const auto job = builder ? builder->jobs.find(id) : decltype(builder->jobs.end()){};
      if (!builder || job == builder->jobs.end()) return nullptr;
      auto level = finish_job(job->second, id);                    // built now, or waited for
-@@ -1219,6 +1512,15 @@ const Level* GameData::level(int id) const {
+@@ -1219,6 +1533,15 @@ const Level* GameData::level(int id) const {
  // it, and where its warps lead.
  void want_nearby(const GameData& game_data, const Level& level) {
      const auto& layout = game_data.layout_of(level.id);
@@ -17011,7 +17062,7 @@ index 38ac389..c1677fb 100644
      if (placement != layout.end())
          for (const auto& other_placement : layout)
 diff --git a/components/game/gamedata.hpp b/components/game/gamedata.hpp
-index d1a0c24..62550bf 100644
+index d1a0c24..1cdf5f1 100644
 --- a/components/game/gamedata.hpp
 +++ b/components/game/gamedata.hpp
 @@ -111,6 +111,7 @@ struct Npc {
@@ -17226,16 +17277,17 @@ index d1a0c24..62550bf 100644
      // ItemStatCost.txt description columns, by stat ID, and what the skill
      // descfuncs need: skill name keys by skill ID, CharStats strings by class.
      struct StatDesc {
-@@ -554,6 +640,8 @@ struct GameData {
+@@ -554,6 +640,9 @@ struct GameData {
      // builds and links outdoor neighbours (Level::nearby). load.hpp.
      mutable std::map<int, std::unique_ptr<Level>> levels;
      const Level* level(int id) const;
-+    void compact_inactive_geometry(const Level* current, std::uint64_t generation) const;
++    bool compact_inactive_geometry(const Level* current, std::uint64_t generation) const;
 +    void compact_act_geometry(int act) const;
++    void release_deferred_presets() const;
      // The town of level `id`'s act: the camp, or a later act's town (built
      // on demand like any level; null while its act isn't built).
      [[nodiscard]] const Level* town_of(int id) const { return level(d2d::rules::level_ids::kActTowns[std::size_t(d2d::rules::level_ids::act_of(id))]); }
-@@ -571,6 +659,7 @@ struct GameData {
+@@ -571,6 +660,7 @@ struct GameData {
      std::array<std::string, 2> unique_formats;         // strings 0x6b9 ("%0 %1"), 0x6ba ("%0 %1 %2")
      std::vector<d2d::rules::ShrineRow> shrines;        // Shrines.txt
      std::vector<std::array<int, 4>> area_level;        // Levels.txt MonLvl1Ex..3Ex, then classic MonLvl1, by Id
@@ -17243,7 +17295,7 @@ index d1a0c24..62550bf 100644
      std::vector<d2d::rules::LevelMon> level_mon;       // Levels.txt monster columns, by Id
      std::vector<d2d::rules::ObjGroup> obj_groups;      // objgroup.txt rows by Offset (FUN_00552610)
      std::vector<std::uint8_t> obj_subclass;            // objects.txt SubClass by Id (+0x167: 552610's throttle, 0x40 a waypoint)
-@@ -581,6 +670,7 @@ struct GameData {
+@@ -581,6 +671,7 @@ struct GameData {
      std::vector<d2d::drlg::Placed> act2_layout;        // act 2's (its own act tiles: the acts overlap)
      d2d::drlg::Act3Layout act3_layout;                 // act 3's, and its jungle's cells
      std::vector<d2d::drlg::Placed> act4_layout;        // act 4's
@@ -17251,7 +17303,7 @@ index d1a0c24..62550bf 100644
      // The layout level `id`'s act placed it in (empty for acts not laid out).
      [[nodiscard]] const std::vector<d2d::drlg::Placed>& layout_of(int id) const {
          static const std::vector<d2d::drlg::Placed> kNone;
-@@ -589,6 +679,7 @@ struct GameData {
+@@ -589,6 +680,7 @@ struct GameData {
              case 1: return act2_layout;
              case 2: return act3_layout.levels;
              case 3: return act4_layout;
@@ -17259,7 +17311,7 @@ index d1a0c24..62550bf 100644
              default: return kNone;
          }
      }
-@@ -616,9 +707,19 @@ struct GameData {
+@@ -616,9 +708,19 @@ struct GameData {
      struct MonSound {
          std::array<int, 2> attack{}, weapon{}, att_del{}, wea_del{}, att_prb{ 100, 100 };
          int hit = 0, death = 0, hit_del = 0, death_del = 0;
@@ -17279,7 +17331,7 @@ index d1a0c24..62550bf 100644
      fs::path data_dir;                                  // the MPQs' folder
      // CharStats WalkVelocity / RunVelocity by d2s class. Running adds
      // run*100/walk - 100 to velocitypercent (FUN_00620e80): +50%.
-@@ -635,27 +736,29 @@ struct GameData {
+@@ -635,27 +737,29 @@ struct GameData {
      // (FUN_0064b860), ToHit (rolls the attack rating), CollideKill (spent on
      // its first hit; else flies through), Pierce (may fly on, stat 328 %),
      // pSrvHitFunc (+0x0e, table 0x73c840) and its sHitPar1 (+0x4c).
@@ -17314,7 +17366,7 @@ index d1a0c24..62550bf 100644
      Npc town_portal;                                       // object 59 (TP): a town portal's look and light
      std::unordered_map<std::string, std::string> thrown;   // a throwing weapon's code: its Missiles.txt row (weapons.txt missiletype)
      std::vector<std::size_t> mon_bin;                  // game.exe's MonStats unit ids -> rows (no Expansion row)
-@@ -799,16 +902,18 @@ struct GameData::LevelBuilder {
+@@ -799,16 +903,18 @@ struct GameData::LevelBuilder {
  // The levels d2d builds so far: Act 1's (the town is GameData::town),
  // Act 2's, Kurast Docks (75: Meshif's boat lands there), the jungle
  // (76-78), Kurast up to Travincal (79-83) and its dungeons (84-102),
@@ -17335,7 +17387,7 @@ index d1a0c24..62550bf 100644
  CofAnim npc_cof(const d2d::mpq::Stack& mpqs, const Npc& npc, std::string_view mode);
  
  std::vector<std::string> split_variants(std::string_view text);
-@@ -942,7 +1047,7 @@ void finish_level(Level& level);
+@@ -942,7 +1048,7 @@ void finish_level(Level& level);
  [[nodiscard]] inline bool in_town(const Level* level) { return level && d2d::rules::level_ids::is_town(level->id); }
  // A town's spawn spots from its DS1 specials: Level::start, portal_spot.
  void find_spawn_spots(Level& level);
@@ -18040,7 +18092,7 @@ index 0000000..542e07b
 +}
 +}
 diff --git a/components/game/objgroups.cpp b/components/game/objgroups.cpp
-index 8a4eefb..4406343 100644
+index 8a4eefb..2b2b431 100644
 --- a/components/game/objgroups.cpp
 +++ b/components/game/objgroups.cpp
 @@ -8,6 +8,7 @@
@@ -18051,17 +18103,76 @@ index 8a4eefb..4406343 100644
  #include <drlg.hpp>
  #include <level_ids.hpp>
  #include <outdoor_data.hpp>
-@@ -95,7 +96,8 @@ struct ObjectRooms {
+@@ -51,7 +52,48 @@ struct ObjectRooms {
+     Level& level;                                       // its npcs, room flags: GameData owns its levels mutable
+     d2d::rules::Rng rgn;                                // the game's object seed (FUN_00546fa0)
+     int width = 0, height = 0;                          // subtiles
+-    std::vector<std::uint16_t> stamps;                  // the units' collision (room1 +0x20) over the tiles' (Level::tile_walk)
++    struct SparseStamps {
++        struct Slot { std::uint32_t cell = ~0u; std::uint16_t bits = 0; };
++        std::vector<Slot> table;
++        std::size_t count = 0;
++        static constexpr std::uint32_t hash(std::uint32_t x) noexcept {
++            x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
++            return x;
++        }
++        void clear() { std::vector<Slot>{}.swap(table); count = 0; }
++        void grow() {
++            const std::size_t next = table.empty() ? 64 : table.size() * 2;
++            std::vector<Slot> fresh(next);
++            const std::size_t mask = next - 1;
++            for (const auto& s : table) {
++                if (s.cell == ~0u) continue;
++                std::size_t i = hash(s.cell) & mask;
++                while (fresh[i].cell != ~0u) i = (i + 1) & mask;
++                fresh[i] = s;
++            }
++            table.swap(fresh);
++        }
++        [[nodiscard]] std::uint16_t get(std::uint32_t cell) const noexcept {
++            if (table.empty()) return 0;
++            const std::size_t mask = table.size() - 1;
++            std::size_t i = hash(cell) & mask;
++            while (table[i].cell != ~0u) {
++                if (table[i].cell == cell) return table[i].bits;
++                i = (i + 1) & mask;
++            }
++            return 0;
++        }
++        void add(std::uint32_t cell, std::uint16_t bits) {
++            if (!bits) return;
++            if ((count + 1) * 2 >= table.size()) grow();
++            const std::size_t mask = table.size() - 1;
++            std::size_t i = hash(cell) & mask;
++            while (table[i].cell != ~0u && table[i].cell != cell) i = (i + 1) & mask;
++            if (table[i].cell == ~0u) { table[i] = { cell, bits }; ++count; }
++            else table[i].bits |= bits;
++        }
++    };
++    SparseStamps stamps;                                // sparse unit collision (room1 +0x20) over tiles (Level::tile_walk)
+     std::vector<bool> in_room;                          // tiles of the rooms up (Spawning::LevelState::order)
+     std::vector<ObjectRooms*> others;                   // the other levels' with rooms up, the act's collision across their edges
+     int themes = 0;
+@@ -95,7 +137,8 @@ struct ObjectRooms {
      [[nodiscard]] std::uint16_t own(int x, int y) const {
          if (!in_room[std::size_t(y / 5) * std::size_t(width / 5) + std::size_t(x / 5)]) return 0x27;
          const auto cell = std::size_t(y) * std::size_t(width) + std::size_t(x);
 -        return std::uint16_t((cell < level.tile_walk.size() ? level.tile_walk[cell] : 0) | stamps[cell]);
 +        const auto& terrain = level.base_collision();
-+        return std::uint16_t((cell < terrain.size() ? terrain[cell] : 0) | stamps[cell]);
++        return std::uint16_t((cell < terrain.size() ? terrain[cell] : 0) | stamps.get(std::uint32_t(cell)));
      }
      // FUN_0064d800: a size_x x size_y area centred on (x, y) (FUN_0064ceb0 across the rooms).
      [[nodiscard]] bool hit(int x, int y, int size_x, int size_y, int mask) const {
-@@ -811,7 +813,10 @@ struct ObjectRooms {
+@@ -116,7 +159,7 @@ struct ObjectRooms {
+     void stamp(int x, int y, int size_x, int size_y, std::uint16_t bits) {
+         for (int ty = y - (size_y >> 1); ty < y - (size_y >> 1) + size_y; ++ty)
+             for (int tx = x - (size_x >> 1); tx < x - (size_x >> 1) + size_x; ++tx)
+-                if (tx >= 0 && ty >= 0 && tx < width && ty < height) stamps[std::size_t(ty) * std::size_t(width) + std::size_t(tx)] |= bits;
++                if (tx >= 0 && ty >= 0 && tx < width && ty < height) stamps.add(std::uint32_t(std::size_t(ty) * std::size_t(width) + std::size_t(tx)), bits);
+     }
+     // FUN_00555230 for an object: add_object's rolls, its footprint
+     // (FUN_006209d0: 0x400, | 4 if BlockMissile; 0x8000, no mask's, for a
+@@ -811,7 +854,10 @@ struct ObjectRooms {
              if (level.unit_rooms[i] != int(room_at) || unit.type == d2d::rules::unit_type::kMonster || (unit.flags & 1)) continue;
              if (unit.type == d2d::rules::unit_type::kObject && unit.id != 0x23d) {
                  const auto before = level.npcs.size();
@@ -18073,7 +18184,7 @@ index 8a4eefb..4406343 100644
                  // FUN_0054f370: FUN_005540a0(unit, 1); in the Maggot Lair (62-64) only 51 in 100, an object-seed draw after it's made.
                  const bool lair = level.id >= d2d::rules::level_ids::kMaggotLairLevel3 - 2 && level.id <= d2d::rules::level_ids::kMaggotLairLevel3;
                  if (unit.id == 580 && level.npcs.size() > before && (!lair || rgn.next() % 100 <= 50)) level.npcs.back().sparkle = true;
-@@ -830,6 +835,12 @@ struct ObjectRooms {
+@@ -830,6 +876,12 @@ struct ObjectRooms {
                  // leaves him due in every game.
                  // His walk: ai.cpp's DarkWanderer.
                  if (init == 43) { auto east = unit; east.x += 7; monster_or_npc(0x170, east, 0, false); }
@@ -18086,6 +18197,15 @@ index 8a4eefb..4406343 100644
              }
              else if (unit.type == d2d::rules::unit_type::kWarp) game.next();                                                          // a warp tile: a unit made
          }
+@@ -943,7 +995,7 @@ ObjectRooms& rooms_of(const GameData& game_data, Spawning& spawning, const Level
+     auto& pop = *state.objects;
+     pop.width = level.ds1.width() * 5;
+     pop.height = level.ds1.height() * 5;
+-    pop.stamps.assign(std::size_t(pop.width) * std::size_t(pop.height), 0);
++    pop.stamps.clear();
+     state.group_rooms.assign(level.rooms.size(), {});
+     state.room_seeds.assign(level.rooms.size(), {});
+     state.early_seeds.assign(level.rooms.size(), std::nullopt);
 diff --git a/components/game/protocol.hpp b/components/game/protocol.hpp
 index d9d3cf6..6c3160f 100644
 --- a/components/game/protocol.hpp
