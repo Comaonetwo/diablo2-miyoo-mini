@@ -80,6 +80,132 @@ index 39db0a0..4d3dc4c 100644
      DWORD dwProvider = dwStreamFlags & STREAM_PROVIDERS_MASK;
      size_t nPrefixLength = FileStream_Prefix(szFileName, &dwProvider);
  
+diff --git a/src/SBaseCommon.cpp b/src/SBaseCommon.cpp
+index 3f95ded..97abd72 100644
+--- a/src/SBaseCommon.cpp
++++ b/src/SBaseCommon.cpp
+@@ -787,9 +787,11 @@ TMPQHash * FindFreeHashEntry(TMPQArchive * ha, DWORD dwStartIndex, DWORD dwName1
+ TMPQHash * GetFirstHashEntry(TMPQArchive * ha, const char * szFileName)
+ {
+     DWORD dwHashIndexMask = HASH_INDEX_MASK(ha);
+-    DWORD dwStartIndex = ha->pfnHashString(szFileName, MPQ_HASH_TABLE_INDEX);
+     DWORD dwName1 = ha->pfnHashString(szFileName, MPQ_HASH_NAME_A);
+     DWORD dwName2 = ha->pfnHashString(szFileName, MPQ_HASH_NAME_B);
++    DWORD dwStartIndex = (ha->dwFlags & MPQ_FLAG_COMPACT_HASH_TABLE)
++        ? (dwName1 ^ dwName2)
++        : ha->pfnHashString(szFileName, MPQ_HASH_TABLE_INDEX);
+     DWORD dwIndex;
+ 
+     // Set the initial index
+diff --git a/src/SBaseFileTable.cpp b/src/SBaseFileTable.cpp
+index 0461be2..cccffa9 100644
+--- a/src/SBaseFileTable.cpp
++++ b/src/SBaseFileTable.cpp
+@@ -2566,10 +2566,14 @@ DWORD LoadAnyHashTable(TMPQArchive * ha)
+     if(ha->pHetTable == NULL && ha->pHashTable == NULL)
+         return ERROR_FILE_CORRUPT;
+ 
+-    // Set the maximum file count to the size of the hash table.
+-    // Note: We don't care about HET table limits, because HET table is rebuilt
+-    // after each file add/rename/delete.
+-    ha->dwMaxFileCount = (ha->pHashTable != NULL) ? pHeader->dwHashTableSize : HASH_TABLE_SIZE_MAX;
++    // Set the maximum file count. Writable archives reserve space up to the hash
++    // table size so new files can be added; clean read-only classic MPQs only
++    // ever index valid block-table entries, avoiding megabytes of unused slots.
++    if((ha->dwFlags & MPQ_FLAG_READ_ONLY) && ha->pHetTable == NULL && pHeader->dwBlockTableSize != 0 &&
++       (ha->dwFlags & (MPQ_FLAG_MALFORMED | MPQ_FLAG_HASH_TABLE_CUT | MPQ_FLAG_BLOCK_TABLE_CUT)) == 0)
++        ha->dwMaxFileCount = pHeader->dwBlockTableSize;
++    else
++        ha->dwMaxFileCount = (ha->pHashTable != NULL) ? pHeader->dwHashTableSize : HASH_TABLE_SIZE_MAX;
+     return ERROR_SUCCESS;
+ }
+ 
+@@ -2767,6 +2771,75 @@ static DWORD BuildFileTable_HetBet(TMPQArchive * ha)
+     return dwErrCode;
+ }
+ 
++static void CompactReadOnlyHashTable(TMPQArchive * ha)
++{
++    TMPQHeader * pHeader = ha->pHeader;
++    DWORD dwOldSize;
++    DWORD dwValidCount = 0;
++    DWORD dwNewSize = 16;
++    DWORD dwMask;
++    TMPQHash * pNewTable;
++    TMPQHash * pHashEnd;
++
++    if((ha->dwFlags & MPQ_FLAG_READ_ONLY) == 0)
++        return;
++    if((ha->dwFlags & (MPQ_FLAG_MALFORMED | MPQ_FLAG_HASH_TABLE_CUT | MPQ_FLAG_BLOCK_TABLE_CUT)) != 0)
++        return;
++    if(ha->pHashTable == NULL || ha->pHetTable != NULL)
++        return;
++
++    dwOldSize = pHeader->dwHashTableSize;
++    if(dwOldSize <= 16)
++        return;
++
++    pHashEnd = ha->pHashTable + dwOldSize;
++    for(TMPQHash * pHash = ha->pHashTable; pHash < pHashEnd; pHash++)
++    {
++        if(IsValidHashEntry(ha, pHash))
++            dwValidCount++;
++    }
++
++    while(dwNewSize < dwOldSize && (dwNewSize >> 1) < dwValidCount)
++        dwNewSize <<= 1;
++    if(dwNewSize >= dwOldSize)
++        return;
++
++    pNewTable = STORM_ALLOC(TMPQHash, dwNewSize);
++    if(pNewTable == NULL)
++        return;
++    memset(pNewTable, 0xFF, dwNewSize * sizeof(TMPQHash));
++
++    dwMask = dwNewSize - 1;
++    for(TMPQHash * pHash = ha->pHashTable; pHash < pHashEnd; pHash++)
++    {
++        DWORD dwIdx;
++        if(!IsValidHashEntry(ha, pHash))
++            continue;
++
++        dwIdx = (pHash->dwName1 ^ pHash->dwName2) & dwMask;
++        while(pNewTable[dwIdx].dwBlockIndex != HASH_ENTRY_FREE)
++        {
++            // Keep original ordering untouched if an archive contains duplicate
++            // entries for the exact same (name, locale, platform) tuple.
++            if(pNewTable[dwIdx].dwName1 == pHash->dwName1 &&
++               pNewTable[dwIdx].dwName2 == pHash->dwName2 &&
++               pNewTable[dwIdx].Locale == pHash->Locale &&
++               pNewTable[dwIdx].Platform == pHash->Platform)
++            {
++                STORM_FREE(pNewTable);
++                return;
++            }
++            dwIdx = (dwIdx + 1) & dwMask;
++        }
++        pNewTable[dwIdx] = *pHash;
++    }
++
++    STORM_FREE(ha->pHashTable);
++    ha->pHashTable = pNewTable;
++    pHeader->dwHashTableSize = dwNewSize;
++    ha->dwFlags |= MPQ_FLAG_COMPACT_HASH_TABLE;
++}
++
+ DWORD BuildFileTable(TMPQArchive * ha)
+ {
+     DWORD dwFileTableSize;
+@@ -2809,6 +2882,9 @@ DWORD BuildFileTable(TMPQArchive * ha)
+             bFileTableCreated = true;
+     }
+ 
++    if(bFileTableCreated)
++        CompactReadOnlyHashTable(ha);
++
+     // Return result
+     return bFileTableCreated ? ERROR_SUCCESS : ERROR_FILE_CORRUPT;
+ }
 diff --git a/src/SCompression.cpp b/src/SCompression.cpp
 index 086c623..fd1760e 100644
 --- a/src/SCompression.cpp
@@ -127,3 +253,15 @@ index 086c623..fd1760e 100644
  }
  
  /******************************************************************************/
+diff --git a/src/StormLib.h b/src/StormLib.h
+index bf884c5..a6b5624 100644
+--- a/src/StormLib.h
++++ b/src/StormLib.h
+@@ -205,6 +205,7 @@ extern "C" {
+ #define MPQ_FLAG_ATTRIBUTES_NEW     0x00008000  // Set when (attributes) invalidated by InvalidateInternalFiles
+ #define MPQ_FLAG_SIGNATURE_NONE     0x00010000  // Set when no (signature) was found in InvalidateInternalFiles
+ #define MPQ_FLAG_SIGNATURE_NEW      0x00020000  // Set when (signature) invalidated by InvalidateInternalFiles
++#define MPQ_FLAG_COMPACT_HASH_TABLE 0x00040000  // Read-only hash table compacted and indexed by (dwName1 ^ dwName2)
+ 
+ // Values for TMPQArchive::dwSubType
+ #define MPQ_SUBTYPE_MPQ             0x00000000  // The file is a MPQ file (Blizzard games)

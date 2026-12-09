@@ -49,6 +49,11 @@ target_include_directories(d2-mpq-test PRIVATE work/deps/StormLib/src work/sourc
 target_link_libraries(d2-mpq-test PRIVATE storm)
 add_test(NAME shared-mpq-ownership COMMAND d2-mpq-test "${CMAKE_CURRENT_BINARY_DIR}/synthetic-shared.mpq")
 
+add_executable(d2-mpq-compact-test tests/mpq_compact.cpp src/disc_stream.cpp)
+target_include_directories(d2-mpq-compact-test PRIVATE work/deps/StormLib/src)
+target_link_libraries(d2-mpq-compact-test PRIVATE storm)
+add_test(NAME stormlib-readonly-table-compaction COMMAND d2-mpq-compact-test "${CMAKE_CURRENT_BINARY_DIR}/synthetic-compact.mpq")
+
 add_test(NAME disc-read-only COMMAND d2-io-test "${CMAKE_CURRENT_BINARY_DIR}/synthetic-disc-tests")
 add_executable(d2-tile-test tests/compact_tiles.cpp src/disc_stream.cpp)
 target_include_directories(d2-tile-test PRIVATE work/deps/StormLib/src work/sources/d2decomped/components/dt1 work/sources/d2decomped/components/mpq work/sources/d2decomped/components/txt)
