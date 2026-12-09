@@ -4223,7 +4223,7 @@ index c0661ee..7ca05e0 100644
  };
  
 diff --git a/apps/d2d/scene.cpp b/apps/d2d/scene.cpp
-index 25255e6..17d6ec2 100644
+index 25255e6..085107e 100644
 --- a/apps/d2d/scene.cpp
 +++ b/apps/d2d/scene.cpp
 @@ -4,6 +4,7 @@
@@ -4234,7 +4234,15 @@ index 25255e6..17d6ec2 100644
  
  #include <d2s_items.hpp>
  #include <dc6.hpp>
-@@ -21,6 +22,72 @@
+@@ -12,6 +13,7 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <charconv>
+ #include <cstddef>
+ #include <cstdint>
+ #include <exception>
+@@ -21,6 +23,72 @@
  
  namespace d2d::client {
  
@@ -4307,7 +4315,7 @@ index 25255e6..17d6ec2 100644
  const std::uint8_t* Scene::monster_map(const Npc& npc) const {
      if (npc.colour >= 8 && npc.colour < 38) return rand_transforms.size() >= std::size_t(npc.colour - 7) * 256 ? rand_transforms.data() + (npc.colour - 8) * 256 : nullptr;
      if (npc.colour < 2 || npc.colour > 7 || npc.code.empty()) return nullptr;
-@@ -35,7 +102,7 @@ const d2d::dcc::Sprite* Scene::overlay_sprite(const OverlayInfo& overlay) const
+@@ -35,7 +103,7 @@ const d2d::dcc::Sprite* Scene::overlay_sprite(const OverlayInfo& overlay) const
      auto [found, fresh] = overlay_sprites.try_emplace(&overlay);
      if (fresh)
          if (auto bytes = mpqs.try_read(R"(data\global\overlays\)" + overlay.file + ".dcc"))
@@ -4316,7 +4324,7 @@ index 25255e6..17d6ec2 100644
      return found->second.directions() && found->second.frames_per_direction() ? &found->second : nullptr;
  }
  
-@@ -44,10 +111,12 @@ const Scene::PlayerAnim& Scene::composite(int d2s_class, int mode, const Appeara
+@@ -44,34 +112,81 @@ const Scene::PlayerAnim& Scene::composite(int d2s_class, int mode, const Appeara
      std::copy(gfx.begin(), gfx.end(), key.begin() + 2);
      auto found = composites.find(key);
      if (found == composites.end()) {
@@ -4329,13 +4337,29 @@ index 25255e6..17d6ec2 100644
      return found->second;
  }
  
-@@ -55,23 +124,57 @@ const Scene::PlayerAnim& Scene::npc_anim(const Npc& npc, std::string_view mode)
-     const std::string mode_text(mode);
-     auto key = npc.root + "/" + npc.code + "/" + mode_text + "/" + npc.base_w;
-     for (const auto& component : npc.comp) key += "/" + component;
-+    if(npc.root=="objects")key+="/"+std::to_string(npc.object_id);
-     auto found = npc_anims.find(key);
+ const Scene::PlayerAnim& Scene::npc_anim(const Npc& npc, std::string_view mode) const {
+-    const std::string mode_text(mode);
+-    auto key = npc.root + "/" + npc.code + "/" + mode_text + "/" + npc.base_w;
+-    for (const auto& component : npc.comp) key += "/" + component;
+-    auto found = npc_anims.find(key);
++    auto& key = npc_anim_key_scratch;
++    key.clear();
++    key.append(npc.root); key.push_back('/');
++    key.append(npc.code); key.push_back('/');
++    key.append(mode); key.push_back('/');
++    key.append(npc.base_w);
++    for (const auto& component : npc.comp) { key.push_back('/'); key.append(component); }
++    if (npc.root == "objects") {
++        key.push_back('/');
++        char buf[16];
++        const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), npc.object_id);
++        if (ec == std::errc{}) key.append(buf, std::size_t(ptr - buf));
++    }
++    auto found = npc_anims.find(std::string_view(key));
      if (found == npc_anims.end()) {
+-        found = npc_anims.emplace(key, load_npc_composite(mpqs, npc, mode_text)).first;
++        const std::string key_copy = key;
++        const std::string mode_text(mode);
 +        const bool baal_death = npc.root == "monsters" && npc.code == "42" && mode == "DT";
 +        drop_previous_poses(*this, baal_death ? 0 : 3 * 1024 * 1024);
 +        if (baal_death) {
@@ -4348,7 +4372,7 @@ index 25255e6..17d6ec2 100644
 +            overlay_sprites.clear();
 +            trim_tile_pixels(0);
 +        }
-         found = npc_anims.emplace(key, load_npc_composite(mpqs, npc, mode_text)).first;
++        found = npc_anims.emplace(key_copy, load_npc_composite(mpqs, npc, mode_text)).first;
          if (const auto anim_info = anim_data.find(found->second.name); anim_info != anim_data.end())
              std::tie(found->second.speed, found->second.frames, found->second.action) = std::tuple{ anim_info->second.speed, anim_info->second.frames, anim_info->second.action };
      }
@@ -4393,7 +4417,7 @@ index 25255e6..17d6ec2 100644
  
  const d2d::dc6::Sprite* Scene::item_sprite(const d2d::d2s::Item& item) const {
 diff --git a/apps/d2d/scene.hpp b/apps/d2d/scene.hpp
-index 4926464..6e89fe0 100644
+index 4926464..348f428 100644
 --- a/apps/d2d/scene.hpp
 +++ b/apps/d2d/scene.hpp
 @@ -64,6 +64,10 @@ struct Scene : GameData {
@@ -4496,10 +4520,11 @@ index 4926464..6e89fe0 100644
      std::array<d2d::dc6::Sprite, 4> rain_splash;       // UncompOverlays\Rain1..4 (Rain3 / 4 splash where drops fall)
      d2d::dcc::Sprite npc_alert;                        // Overlay.txt npcalert: NPCSpeechBalloon.dcc
      mutable std::unordered_map<const OverlayInfo*, d2d::dcc::Sprite> overlay_sprites;   // loaded when first drawn
-@@ -209,6 +236,29 @@ struct Scene : GameData {
+@@ -209,7 +236,39 @@ struct Scene : GameData {
      std::vector<std::uint8_t> rand_transforms;         // Monsters\RandTransforms.dat: 30 x 256
      const std::uint8_t* monster_map(const Npc& npc) const;
      const d2d::dcc::Sprite* overlay_sprite(const OverlayInfo& overlay) const;
+-    mutable std::map<std::string, PlayerAnim> npc_anims;   // by root/code/mode/components
 +    mutable std::uint64_t render_generation=0;
 +    // Keep animation objects and tile records alive while the render pass
 +    // holds pointers to them. Only the pixels can be regenerated here.
@@ -4523,9 +4548,19 @@ index 4926464..6e89fe0 100644
 +        const auto stale=[&](const auto& entry){return render_generation>entry.second.last_draw+25;};
 +        std::erase_if(composites,stale);std::erase_if(npc_anims,stale);
 +    }
-     mutable std::map<std::string, PlayerAnim> npc_anims;   // by root/code/mode/components
++    struct TransparentStrHash {
++        using is_transparent = void;
++        std::size_t operator()(std::string_view sv) const noexcept { return std::hash<std::string_view>{}(sv); }
++    };
++    struct TransparentStrEq {
++        using is_transparent = void;
++        bool operator()(std::string_view a, std::string_view b) const noexcept { return a == b; }
++    };
++    mutable std::unordered_map<std::string, PlayerAnim, TransparentStrHash, TransparentStrEq> npc_anims;   // by root/code/mode/components
++    mutable std::string npc_anim_key_scratch;
      const PlayerAnim& npc_anim(const Npc& npc, std::string_view mode) const;
      const PlayerAnim& composite(int d2s_class, int mode, const Appearance& gfx) const;
+     std::vector<AutomapRule> automap_rules;
 diff --git a/apps/d2d/skillbar.hpp b/apps/d2d/skillbar.hpp
 index ce4491d..ba4de62 100644
 --- a/apps/d2d/skillbar.hpp
@@ -5377,7 +5412,7 @@ index 0000000..7270bf6
 +
 +}
 diff --git a/apps/d2d/town.cpp b/apps/d2d/town.cpp
-index 59369b9..5e9e460 100644
+index 59369b9..dca0034 100644
 --- a/apps/d2d/town.cpp
 +++ b/apps/d2d/town.cpp
 @@ -2,9 +2,16 @@
@@ -5539,16 +5574,56 @@ index 59369b9..5e9e460 100644
          out.back().reverse = down;
          out.back().overlay_class = monster.npc.overlay_class;
          out.back().cmap = scene.monster_map(monster.npc);
-@@ -216,7 +271,7 @@ Lighting frame_light(const Scene& scene, const View& view, float cam_x, float ca
+@@ -205,28 +260,40 @@ std::pair<int, std::uint32_t> view_seq(const Scene& scene, int cls, const View&
+     return { frame.mode, now_ms - mpf * frame.frame - mpf / 2 };
+ }
+ 
+-Lighting frame_light(const Scene& scene, const View& view, float cam_x, float cam_y, std::span<const View::Shot> effects , int ambient ,
+-                     std::span<const Unit> units , const Unit* player_look , std::uint32_t now) {
+-    Lighting lighting;
+-    if (!view.level || scene.act_lit[31].entries().empty()) return lighting;
++void frame_light_into(Lighting& lighting, const Scene& scene, const View& view, float cam_x, float cam_y, std::span<const View::Shot> effects , int ambient ,
++                      std::span<const Unit> units , const Unit* player_look , std::uint32_t now) {
++    lighting.pal = nullptr;
++    if (!view.level || scene.act_lit[31].entries().empty()) return;
+     lighting.pal = &scene.act_lit;
+     // The grid covers the view's corners (half the width in cells over 80
+     // plus half the height over 40, halved, in subtiles) and the widest light
+     // (18) past them, not game.exe's 48 (bugs.md #11).
      const int half = (g_view_width / 2 / (kIsoW / 2) + (int(kScreenHeight) / 2 + kIsoH) / (kIsoH / 2)) * 5 / 2 + 18 + 1;
      if (ambient < 0) ambient = view.level->light >= 0 ? view.level->light : view.day.intensity();
-     lighting.grid.reset(int(cam_x * 5), int(cam_y * 5), ambient, half * 2);
+-    lighting.grid.reset(int(cam_x * 5), int(cam_y * 5), ambient, half * 2);
 -    for (int j = 0; j < lighting.grid.grid_size; ++j)                            // what walls light (FUN_004756d0)
++    lighting.grid.reset(int(cam_x * 5), int(cam_y * 5), ambient, half * 2, !g_fast_render);
 +    if (!g_fast_render) for (int j = 0; j < lighting.grid.grid_size; ++j)                            // what walls light (FUN_004756d0)
          for (int i = 0; i < lighting.grid.grid_size; ++i)
              lighting.grid.blocked[std::size_t(j * lighting.grid.grid_size + i)] =
-                 view.level->blocked((float(lighting.grid.origin_x + i) + 0.5f) / 5, (float(lighting.grid.origin_y + j) + 0.5f) / 5, 0x22);
-@@ -237,7 +292,10 @@ Lighting frame_light(const Scene& scene, const View& view, float cam_x, float ca
+-                view.level->blocked((float(lighting.grid.origin_x + i) + 0.5f) / 5, (float(lighting.grid.origin_y + j) + 0.5f) / 5, 0x22);
++                view.level->blocked_subtile(lighting.grid.origin_x + i, lighting.grid.origin_y + j, 0x22);
+     // Type 0 lights (the player's, objects') are shadowed by walls; type 1
+     // (monsters', missiles') aren't (FUN_004755a0).
+     struct Ease { int radius8 = 0; std::uint32_t changed_at = 0, seen = 0; };
+     static std::unordered_map<std::uint64_t, Ease> eases;         // by light: its radius now, in eighths
+     auto eased = [&](std::uint64_t key, int radius, int first) {
+         const int want = std::clamp(radius, 0, 18) * 8;
+-        auto [found, fresh] = eases.try_emplace(key, Ease{ std::clamp(first, 0, 18) * 8, now, now });
++        const int init = std::clamp(first, 0, 18) * 8;
++        if (want == 0 && init == 0) {
++            auto found = eases.find(key);
++            if (found == eases.end()) return 0;
++            auto& ease = found->second;
++            if (const auto steps = int((now - ease.changed_at) / 40); steps > 0) {
++                ease.radius8 = std::max(0, ease.radius8 - 8 * steps);
++                ease.changed_at += std::uint32_t(steps) * 40;
++            }
++            ease.seen = now;
++            return ease.radius8;
++        }
++        auto [found, fresh] = eases.try_emplace(key, Ease{ init, now, now });
+         auto& ease = found->second;
+         if (const auto steps = int((now - ease.changed_at) / 40); steps > 0) {
+             ease.radius8 = ease.radius8 < want ? std::min(want, ease.radius8 + 8 * steps) : std::max(want, ease.radius8 - 8 * steps);
+@@ -237,7 +304,10 @@ Lighting frame_light(const Scene& scene, const View& view, float cam_x, float ca
      };
      auto stamp8 = [&](float x, float y, int radius8, bool shadowed) {
          if (radius8 <= 0) return;
@@ -5560,7 +5635,17 @@ index 59369b9..5e9e460 100644
          else lighting.grid.stamp(int(x * 40), int(y * 40), radius8, 255);
      };
      auto stamp = [&](float x, float y, int radius, bool shadowed) { stamp8(x, y, std::min(radius, 18) * 8, shadowed); };
-@@ -281,8 +339,36 @@ Lighting frame_light(const Scene& scene, const View& view, float cam_x, float ca
+@@ -277,12 +347,46 @@ Lighting frame_light(const Scene& scene, const View& view, float cam_x, float ca
+     for (const auto& each_unit : units) overs(each_unit, each_unit.x, each_unit.y);
+     if (player_look) overs(*player_look, cam_x, cam_y);
+     std::erase_if(eases, [&](const auto& entry) { return now - entry.second.seen > 2000; });
++}
++
++Lighting frame_light(const Scene& scene, const View& view, float cam_x, float cam_y, std::span<const View::Shot> effects , int ambient ,
++                     std::span<const Unit> units , const Unit* player_look , std::uint32_t now) {
++    Lighting lighting;
++    frame_light_into(lighting, scene, view, cam_x, cam_y, effects, ambient, units, player_look, now);
+     return lighting;
  }
  
  // Town
@@ -5598,7 +5683,7 @@ index 59369b9..5e9e460 100644
          out.sounds = std::move(world.cues.due);
          world.cues.due.clear();
          out.events = std::move(world.events);
-@@ -290,6 +376,8 @@ auto Town::publish() -> void {
+@@ -290,6 +394,8 @@ auto Town::publish() -> void {
          net.to_client = encode_view(*scene, out, view_enc);
          // D2D_VIEW_STATS=1: each View's size in the log (the replication budget).
          if (std::getenv("D2D_VIEW_STATS")) d2d::log::info("VIEWSTAT total={} monsters={} ground={} items={}", net.to_client.size(), out.monsters.size(), out.ground.size(), out.items.size());
@@ -5607,7 +5692,7 @@ index 59369b9..5e9e460 100644
          if (!apply_view(*scene, net.to_client, view)) {         // lost track: the next one is whole
              d2d::log::warn("a View didn't apply ({} bytes)", net.to_client.size());
              view_enc.reset();
-@@ -299,14 +387,14 @@ auto Town::publish() -> void {
+@@ -299,14 +405,14 @@ auto Town::publish() -> void {
          if (net_game) net_overlay();
          cues.due.insert(cues.due.end(), view.sounds.begin(), view.sounds.end());
          if (!view.has_character) return;
@@ -5625,7 +5710,7 @@ index 59369b9..5e9e460 100644
          character.panel.attack = view.attack_lines;
          // A quest's log state sent (S->C 0x5d, FUN_004a2cb0): the Quest Log
          // button, or the open log picks it.
-@@ -334,6 +422,9 @@ auto Town::publish() -> void {
+@@ -334,6 +440,9 @@ auto Town::publish() -> void {
  static std::filesystem::path automap_dir(const World& world) { return world.characters ? world.characters->dir : std::filesystem::path{}; }
  
  auto Town::enter() -> void {
@@ -5635,7 +5720,7 @@ index 59369b9..5e9e460 100644
          automap.cells.clear();                    // a new game: what the files beside the save kept
          automap.placed.clear();
          automap.revealed.clear();
-@@ -342,8 +433,8 @@ auto Town::enter() -> void {
+@@ -342,8 +451,8 @@ auto Town::enter() -> void {
          mini = {};                                // open (FUN_004567f0; ponytail: not the "Mini Panel" registry value)
          game_menu.open = false;
          world.enter(character);
@@ -5645,7 +5730,7 @@ index 59369b9..5e9e460 100644
          if (scene && level) load_automap(automap, automap_dir(world), character.name, scene->map_seed, level->layer);
      }
  
-@@ -351,6 +442,7 @@ auto Town::enter() -> void {
+@@ -351,6 +460,7 @@ auto Town::enter() -> void {
  // (FUN_0045a5c0).
  auto Town::save() -> std::string {
          if (scene && level) save_automap(automap, automap_dir(world), character.name, scene->map_seed, level->layer);
@@ -5653,7 +5738,7 @@ index 59369b9..5e9e460 100644
          return world.save();
      }
  
-@@ -367,7 +459,11 @@ auto Town::operate(int npc_index, std::uint32_t frame_ms, int force ) -> void {
+@@ -367,7 +477,11 @@ auto Town::operate(int npc_index, std::uint32_t frame_ms, int force ) -> void {
  // ponytail: NPC talk and trade stay local (the host's gold and items don't
  // follow); belt, item moves, stat and skill points aren't sent (M9).
  auto Town::send(const Command& command) -> void {
@@ -5666,7 +5751,7 @@ index 59369b9..5e9e460 100644
          auto subtile_x = [&](float cell_x) { return (cell_x + float(level->world_x)) * 5.f; };
          auto subtile_y = [&](float cell_y) { return (cell_y + float(level->world_y)) * 5.f; };
          if (const auto* move = std::get_if<cmd::Move>(&command)) {
-@@ -772,8 +868,10 @@ auto Town::open_game_menu() -> void {
+@@ -772,8 +886,10 @@ auto Town::open_game_menu() -> void {
          game_menu.restore_automap = automap.open;
          game_menu.restore_mini = mini.open;
          automap.open = mini.open = belt_open = false;
@@ -5678,7 +5763,7 @@ index 59369b9..5e9e460 100644
          game_menu.open = true;
          game_menu.show(0);
      }
-@@ -787,7 +885,22 @@ auto Town::close_game_menu() -> void {
+@@ -787,7 +903,22 @@ auto Town::close_game_menu() -> void {
  auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mouse, const std::vector<SDL_Keycode>& keys_this_frame,
                  Screen& screen, Audio& audio, std::uint32_t frame_ms, std::uint32_t last_ms) -> void {
          now_ms = frame_ms;
@@ -5702,7 +5787,7 @@ index 59369b9..5e9e460 100644
          // ESC handled globally in handle_sdl_events (returns to Title).
          // D2 movement: press or hold the left button on the ground
          // and the character walks toward that point (the target
-@@ -821,23 +934,50 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -821,23 +952,50 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          for (const auto key : keys_this_frame) {
              if ((trade_gold_typing || chat_typing) && key != SDLK_ESCAPE) continue;   // typing: no hotkeys
              if (game_menu.open && key != SDLK_ESCAPE) continue;   // the menu's input table (FUN_00467a70) has the keys
@@ -5758,7 +5843,7 @@ index 59369b9..5e9e460 100644
                  else if (trade_gold_typing) trade_gold_typing.reset();        // then the gold being typed
                  else if (net_game && net_game->trade.state != 0) { if (net_game->trade.state == 2) net_game->trade_answer(false); else net_game->trade_cancel(); }
                  else if (waypoint.open) waypoint = {};
-@@ -845,8 +985,8 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -845,8 +1003,8 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
                  else if (speech.npc >= 0) { speech = {}; menu_after_speech = -1; }   // then speech
                  else if (npc_menu.npc >= 0) npc_menu = {};          // then the menu
                  else if (game_menu.open) close_game_menu();
@@ -5769,7 +5854,7 @@ index 59369b9..5e9e460 100644
                  else open_game_menu();
              }
          }
-@@ -862,14 +1002,18 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -862,14 +1020,18 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
                  d2d::userdir::save_cfg(cfg_file, { { "master_volume", std::to_string(audio.master_volume) },
                                                     { "music_volume", std::to_string(audio.music_volume) } });
              game_menu.volume_changed = false;
@@ -5790,7 +5875,7 @@ index 59369b9..5e9e460 100644
              if (action == MiniPanel::kCharacter) { char_open = !char_open; if (char_open) stash_open = cube_open = quest_log.open = false; }
              if (action == MiniPanel::kInventory) { inv_open = !inv_open; if (inv_open) tree_open = false; }
              if (action == MiniPanel::kSkills) { tree_open = !tree_open; if (tree_open) inv_open = false; }
-@@ -929,13 +1073,14 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -929,13 +1091,14 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
                  mouse.press_this_frame = mouse.release_this_frame = mouse.rpress_this_frame = false;
              }
          }
@@ -5806,7 +5891,7 @@ index 59369b9..5e9e460 100644
                         && mouse.y >= kCharPanelY && mouse.y < kCharPanelY + 432);
          // The belt: its HUD strip (row 1's boxes) toggles the popup;
          // strip and open popup take the click instead of the world.
-@@ -951,6 +1096,16 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -951,6 +1114,16 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          // menu or speech up). Held over the store's stock, a click
          // sells the item.
          bool item_click = false;
@@ -5823,7 +5908,7 @@ index 59369b9..5e9e460 100644
          // With an identify scroll picked, a click names the item for it and ends the pick.
          if (identify_with >= 0 && mouse.press_this_frame) {
              const auto click = item_cursor_command(*scene, character.items, held, std::max(character.character_class, 0),
-@@ -1080,7 +1235,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1080,7 +1253,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
                  const auto rect = grid_rect(*scene, in_inv ? lay : scene->stash_layout[character.expansion ? 1 : 0], item);
                  if (mouse.x >= rect[0] && mouse.x < rect[0] + rect[2] && mouse.y >= rect[1] && mouse.y < rect[1] + rect[3]) {
                      if (net_game) send(cmd::UseItem{ item.id });  // the host opens it (0x20 -> 0x77 0x15)
@@ -5832,7 +5917,7 @@ index 59369b9..5e9e460 100644
                  }
              }
          // The Cube's Transmute (FUN_0048a190): held on a press over it, sent
-@@ -1107,7 +1262,9 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1107,7 +1280,9 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
                  automap_reveal(*scene, *neighbour.level, automap, unit.x - float(neighbour.dx), unit.y - float(neighbour.dy));
          // The NPC's voice (FUN_004a10e0 plays FUN_004e0650's sound for
          // the speech string) follows the speech box.
@@ -5843,7 +5928,7 @@ index 59369b9..5e9e460 100644
          // The level's SoundEnviron (Levels.txt SoundEnv -> Song, Day / Night
          // Ambience, Day / Night Event). Day is the day's phases 1..3
          // (FUN_004e42e0 via FUN_0061c220), 0° to 180°; else night.
-@@ -1115,26 +1272,31 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1115,26 +1290,31 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          const int amb = day ? level->ambience : level->night_ambience;
          if (audio.music.sound == 0) {
              audio.play_music(*scene, level->song);
@@ -5879,7 +5964,7 @@ index 59369b9..5e9e460 100644
          if (frame_ms - rain_ms > 1000) rain_ms = frame_ms;
          for (; frame_ms - rain_ms >= 40; rain_ms += 40) {
              den_tick(frame_ms);
-@@ -1143,7 +1305,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1143,7 +1323,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
              if (!level->rain) { rain.drops.clear(); rain.splashes.clear(); }
              else rain.tick(rain.rng, g_view_width, int(kScreenHeight), int(std::lround((dx - dy) * (kIsoW / 2))), int(std::lround((dx + dy) * (kIsoH / 2))),
                             d2d::rules::kDay[std::size_t(view.day.phase)].type);
@@ -5888,7 +5973,7 @@ index 59369b9..5e9e460 100644
              rain_vol = rain_vol < want ? std::min(want, rain_vol + 6) : std::max(want, rain_vol - 6);
          }
          if (rain_vol > 0 && audio.rain.sound != d2d::rules::sound_ids::kSceneRain) audio.play(audio.rain, *scene, d2d::rules::sound_ids::kSceneRain);
-@@ -1173,13 +1335,13 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1173,13 +1353,13 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          if (questdone_sound) { questdone_sound = false; audio.play_sfx(*scene, d2d::rules::sound_ids::kCursorQuestDone, 1.f, 0); }
          if (replay_speech) {
              const auto found = std::ranges::find_if(kSpeechSound, [&](const auto& entry) { return entry.first == replay_speech; });
@@ -5904,7 +5989,7 @@ index 59369b9..5e9e460 100644
          }
          if (speech.npc >= 0 && (speech.done(frame_ms) || mouse.press_this_frame)) {
              menu_click = mouse.press_this_frame;          // a click skips the speech
-@@ -1188,7 +1350,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1188,7 +1368,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
              menu_after_speech = -1;
          } else if (npc_menu.npc >= 0 && npc_menu.scroll_max > 0 && mouse.wheel != 0) {   // the hire list scrolls
              npc_menu = open_hire_menu(*scene, npc_menu.npc, hire_offers, character.stats.get(d2d::d2s::kGold) + character.stats.get(d2d::d2s::kGoldBank),
@@ -5913,7 +5998,7 @@ index 59369b9..5e9e460 100644
          } else if (npc_menu.npc >= 0 && mouse.press_this_frame) {
              menu_click = true;                            // the click is the menu's, not a walk
              const int line_index = npc_menu.line_at(mouse.x, mouse.y);
-@@ -1279,7 +1441,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1279,7 +1459,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
              const int store_index = store.npc >= 0 ? store_item_at(*scene, store, mouse.x, mouse.y) : -1;
              if (store_index >= 0 && (mouse.rpress_this_frame || (mouse.press_this_frame && store.mode == 1)))
              {
@@ -5922,7 +6007,7 @@ index 59369b9..5e9e460 100644
              }
              // Sell: an inventory item; repair: that or a worn one.
              if (store.npc >= 0 && mouse.press_this_frame && (store.mode == 2 || store.mode == 3))
-@@ -1314,8 +1476,8 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1314,8 +1494,8 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          // (Sounds.txt 4, FUN_004a66e0 / FUN_004a6790); let go over it and it
          // opens the character panel / tree (FUN_004a6840 / FUN_004a6920).
          const auto shown = level_buttons_now();
@@ -5933,7 +6018,7 @@ index 59369b9..5e9e460 100644
          if (shown.stats_x < 0) stats_down = false;          // hidden lets go (FUN_004a6b30)
          if (shown.skills_x < 0) skills_down = false;
          const bool level_click = mouse.press_this_frame && (on_stats || on_skills);
-@@ -1327,7 +1489,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1327,7 +1507,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          }
          // The run button: the same press and click (FUN_00499500); let go
          // over it and run toggles, as R does (FUN_004996a0).
@@ -5942,7 +6027,7 @@ index 59369b9..5e9e460 100644
          const bool run_click = mouse.press_this_frame && on_run;
          if (run_click) { run_down = true; audio.play_sfx(*scene, d2d::rules::sound_ids::kCursorButtonClick, 1.f, 0); }
          if (mouse.release_this_frame) {
-@@ -1335,18 +1497,28 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1335,18 +1515,28 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
              run_down = false;
          }
          // Holding an item, a click on the world drops it (C→S 0x17).
@@ -5972,7 +6057,7 @@ index 59369b9..5e9e460 100644
          draw(framebuffer, mouse, frame_ms);
      }
  
-@@ -1357,20 +1529,24 @@ auto Town::quest_bits() const -> const d2d::rules::QuestBits& {
+@@ -1357,20 +1547,24 @@ auto Town::quest_bits() const -> const d2d::rules::QuestBits& {
  // The player's act (0-based): the act of the level the View has them on
  // (acts 1 and 2 so far; a joined game's too).
  auto Town::view_act() const -> int { return view.level ? d2d::rules::level_ids::act_of(view.level->id) : 0; }
@@ -6000,7 +6085,7 @@ index 59369b9..5e9e460 100644
          auto out = level_buttons(character.stats, left_open, inv_open || tree_open, char_open, tree_open, store.npc >= 0);
          out.stats_down = stats_down;
          out.skills_down = skills_down;
-@@ -1394,8 +1570,8 @@ auto Town::input(const Mouse& mouse, bool over_ui) const -> std::vector<Command>
+@@ -1394,8 +1588,8 @@ auto Town::input(const Mouse& mouse, bool over_ui) const -> std::vector<Command>
          if (over_ui) return out;
          // Screen -> world: invert the iso projection around the player,
          // who sits at (kW/2, kViewY).
@@ -6011,7 +6096,7 @@ index 59369b9..5e9e460 100644
          const float world_x = cam_x + (iso_u + iso_v) / 2, world_y = cam_y + (iso_v - iso_u) / 2;
          const int hovered_monster_index = hovered_monster();
          const bool live = hovered_monster_index >= 0 && view.monsters[std::size_t(hovered_monster_index)].alive();
-@@ -1416,8 +1592,13 @@ auto Town::input(const Mouse& mouse, bool over_ui) const -> std::vector<Command>
+@@ -1416,8 +1610,13 @@ auto Town::input(const Mouse& mouse, bool over_ui) const -> std::vector<Command>
          return out;
      }
  
@@ -6026,7 +6111,7 @@ index 59369b9..5e9e460 100644
              && !game_menu.open && npc_menu.npc < 0 && speech.npc < 0 && store.npc < 0 && !held && identify_with < 0
              && !skillbar.picking && !chat_typing && !trade_gold_typing && !(net_game && net_game->trade.state != 0);
      }
-@@ -1430,26 +1611,106 @@ auto Town::pad_act() -> void {
+@@ -1430,26 +1629,106 @@ auto Town::pad_act() -> void {
              const auto face = pad::world_step(pad_move.x, pad_move.y, kIsoW, kIsoH, 1.f);
              pad_face_x = face.x; pad_face_y = face.y;
          }
@@ -6143,7 +6228,7 @@ index 59369b9..5e9e460 100644
                  send(cmd::Pickup{ drops[std::size_t(pick)].id });
                  return;
              }
-@@ -1458,7 +1719,7 @@ auto Town::pad_act() -> void {
+@@ -1458,7 +1737,7 @@ auto Town::pad_act() -> void {
                  for (std::size_t i = 0; i < level->npcs.size(); ++i) {
                      const auto& npc = level->npcs[i];
                      const UnitState* state = i < view.npc_states.size() ? &view.npc_states[i] : nullptr;
@@ -6152,7 +6237,7 @@ index 59369b9..5e9e460 100644
                      if (state && !state->mode.empty() && npc.root == "objects" && !(npc.selectable >> game::mode_index(state->mode) & 1)) continue;
                      things.push_back({ int(i), state ? state->x : npc.x, state ? state->y : npc.y });
                  }
-@@ -1478,9 +1739,9 @@ auto Town::pad_walk() -> void {
+@@ -1478,9 +1757,9 @@ auto Town::pad_walk() -> void {
          if (walk) {
              const auto step = pad::world_step(pad_move.x, pad_move.y, kIsoW, kIsoH, 6.f);
              // Walk or run is the run toggle's (R, the left stick's click), as with the mouse.
@@ -6164,7 +6249,7 @@ index 59369b9..5e9e460 100644
          }
          pad_walking = walk;
      }
-@@ -1491,7 +1752,7 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
+@@ -1491,7 +1770,7 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
              const auto rows = skillbar.rows(on_left);
              for (std::size_t row = 0; row < rows.size(); ++row)
                  for (std::size_t col = 0; col < rows[row].size(); ++col)
@@ -6173,7 +6258,7 @@ index 59369b9..5e9e460 100644
                          const auto [x, y] = skillbar.picker_at(rows, on_left, int(row), int(col));
                          return PadFocus{ 3000 + skillbar.picking, x + SkillBar::kIcon / 2, y - SkillBar::kIcon / 2 };
                      }
-@@ -1502,6 +1763,18 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
+@@ -1502,6 +1781,18 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
              const int row = game_menu.menu == 0 ? 1 : count - 1;        // the main menu: Save and Exit; a submenu: its Previous
              return PadFocus{ 1000 + game_menu.menu, int(kScreenWidth) / 2, game_menu.top() + game_menu.step() * row + count + game_menu.step() / 2 };
          }
@@ -6192,7 +6277,7 @@ index 59369b9..5e9e460 100644
          if (npc_menu.npc >= 0) {
              int base = npc_menu.y;
              for (const auto& line : npc_menu.lines) {                   // the topmost line you can choose
-@@ -1519,11 +1792,56 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
+@@ -1519,11 +1810,56 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
          std::vector<pad::Point> points;
          if (!scene) return points;
          const auto centre = [&](int x, int y, int width, int height) { points.push_back({ x + width / 2, y + height / 2 }); };
@@ -6250,7 +6335,7 @@ index 59369b9..5e9e460 100644
          for (const auto& [layout, panel] : grids) {
              std::vector<bool> taken(std::size_t(layout->cols * layout->rows));
              for (const auto& item : character.items) {
-@@ -1550,9 +1868,12 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
+@@ -1550,9 +1886,12 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
                      const auto [x, y] = skillbar.picker_at(rows, on_left, int(row), int(col));
                      centre(x, y - SkillBar::kIcon, SkillBar::kIcon, SkillBar::kIcon);
                  }
@@ -6264,7 +6349,7 @@ index 59369b9..5e9e460 100644
              if (held) centre(96, 123, 10 * 29, 10 * 29);
              else
                  for (const auto& stock : store.tabs[std::size_t(store.tab)]) {
-@@ -1563,12 +1884,55 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
+@@ -1563,12 +1902,55 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
          return points;
      }
  
@@ -6323,7 +6408,7 @@ index 59369b9..5e9e460 100644
          const auto& inv = scene->inv_layout[std::size_t(std::max(character.character_class, 0))];
          for (const auto& item : character.items) {
              if (item.location != d2d::d2s::item_location::kStored || item.panel != d2d::d2s::item_panel::kInventory) continue;
-@@ -1901,12 +2265,22 @@ auto Town::walk(const Mouse& mouse, bool over_ui, std::uint32_t frame_ms, std::u
+@@ -1901,12 +2283,22 @@ auto Town::walk(const Mouse& mouse, bool over_ui, std::uint32_t frame_ms, std::u
          // sounds, the server's frame (FUN_0052fc20) doesn't run.
          if (!net_game && game_menu.open) world_ms = frame_ms;
          bool ticked = false;
@@ -6348,7 +6433,7 @@ index 59369b9..5e9e460 100644
          if (!ticked && view.level == world.level) return;
          publish();
          // What the World said, handled once the View it came in is here
-@@ -1930,10 +2304,7 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
+@@ -1930,10 +2322,7 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
                  if (level_changed->keep_map) automap.open = other_automaps[level_changed->from->layer].open;
              }
              hovered_npc = -1;
@@ -6360,7 +6445,7 @@ index 59369b9..5e9e460 100644
              npc_menu = {}; store = {}; speech = {}; waypoint = {}; menu_after_speech = -1;
              level_ms = frame_ms;                                  // its song comes in 3 s later
              return;
-@@ -1946,15 +2317,15 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
+@@ -1946,15 +2335,15 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
              return;
          }
          const auto& open_ui = std::get<ev::OpenUI>(event);
@@ -6380,7 +6465,7 @@ index 59369b9..5e9e460 100644
              return;
          }
          // A joined game's lines are the host's (0x27, net_quests): ones that
-@@ -2046,6 +2417,12 @@ auto Town::open_menu(int npc) -> void {
+@@ -2046,6 +2435,12 @@ auto Town::open_menu(int npc) -> void {
          const auto& npc_info = level->npcs[std::size_t(npc)];
          const auto& state = view.npc_states[std::size_t(npc)];
          const float dx = (npc_info.path.empty() ? npc_info.x : state.x) - view.player.x, dy = (npc_info.path.empty() ? npc_info.y : state.y) - view.player.y;
@@ -6393,7 +6478,7 @@ index 59369b9..5e9e460 100644
          npc_menu = open_npc_menu(*scene, *level, npc,
              int(kScreenWidth) / 2 + int(std::lround((dx - dy) * (kIsoW / 2))),
              kViewY + int(std::lround((dx + dy) * (kIsoH / 2))),
-@@ -2059,12 +2436,15 @@ auto Town::open_menu(int npc) -> void {
+@@ -2059,12 +2454,15 @@ auto Town::open_menu(int npc) -> void {
              character.header.merc_seed != 0 && character.header.merc_dead
                  ? resurrect_line(*scene, character.header.merc_type, character.header.merc_name,
                                   d2d::rules::merc_resurrect_cost(d2d::rules::merc_stats(scene->rules, character.header.merc_type, character.header.merc_exp).level))
@@ -6410,7 +6495,7 @@ index 59369b9..5e9e460 100644
      const int screen_w = fb_width(framebuffer);
      if (screen_w == int(kScreenWidth)) return draw_view(framebuffer, nullptr, mouse, frame_ms);
      const int off = (screen_w - int(kScreenWidth)) / 2;
-@@ -2084,6 +2464,11 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2084,8 +2482,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          }
          if (pmode < 0) unit.mode_ms = std::max(unit.mode_ms, walk_ms);     // a swing's end restarts it too
          const int ui_cls = kSaveClassToUi[std::max(character.character_class, 0)];
@@ -6420,9 +6505,13 @@ index 59369b9..5e9e460 100644
 +        if(battling)loot_battle_at=frame_ms;
 +        g_loot_fade_amount=loot_fade.step(frame_ms,g_dim_loot&&loot_battle_at&&frame_ms-loot_battle_at<650);
          // Monsters in view, as units the world draws by depth.
-         std::vector<Unit> extra;
+-        std::vector<Unit> extra;
++        auto& extra = frame_extra;
++        extra.clear();
          // The camera (and the player's unit) between the World's last two
-@@ -2095,6 +2480,7 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+         // ticks; a jump (a warp, devctl) snaps.
+         // ponytail: the other units move at the tick rate, as game.exe draws them.
+@@ -2095,6 +2499,7 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          cam_y = jump ? unit.y : prev_y + (unit.y - prev_y) * blend;
          state_clock.now = frame_ms;
          view_units(*scene, view, cam_x, cam_y, &merc_label, extra, den_beams, frame_ms, &character.name, std::max(character.character_class, 0), &state_clock);
@@ -6430,12 +6519,14 @@ index 59369b9..5e9e460 100644
          // The host's overhead messages (0x26 type 5): a shrine's comes as
          // its string id in decimal ("3684", ShrMsg1). Each stays (length x 8
          // + 125) frames (FUN_00661110). An object's goes on d2d's object
-@@ -2143,7 +2529,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2143,7 +2548,17 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          std::uint32_t mode_ms = unit.mode_ms;
          float rate = pmode >= 0 && pmode != kModeDD ? view.prate : 1.f;
          if (!view.seq.empty() && attack_mode(pmode)) { std::tie(mode, mode_ms) = view_seq(*scene, int(cls), view, frame_ms); rate = 1.f; }   // an SQ skill's frame
+-        const auto light = frame_light(*scene, view, cam_x, cam_y, den_beams, den_ambient(), extra, &player_look, frame_ms);
 +        const auto light_start_ns = SDL_GetTicksNS();
-         const auto light = frame_light(*scene, view, cam_x, cam_y, den_beams, den_ambient(), extra, &player_look, frame_ms);
++        frame_light_into(frame_lighting, *scene, view, cam_x, cam_y, den_beams, den_ambient(), extra, &player_look, frame_ms);
++        const auto& light = frame_lighting;
 +        g_light_us = (SDL_GetTicksNS() - light_start_ns) / 1000;
 +        const auto scene_start_ns = SDL_GetTicksNS();
 +        g_panel_hud_hidden=g_compact_hud&&(merc_open||inv_open||char_open||tree_open||stash_open||cube_open||quest_log.open||waypoint.open||store.npc>=0);
@@ -6447,7 +6538,7 @@ index 59369b9..5e9e460 100644
          render_ingame(framebuffer, *scene, *view.level, ui_cls,
                        view.gfx,
                        character.name, character.hardcore,
-@@ -2156,9 +2551,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2156,9 +2571,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
                        nullptr, nullptr, nullptr, extra, rate, light.pal ? &light : nullptr, level->rain ? &rain : nullptr,
                        !(pmode == kModeDD && !view.corpses.empty()),    // dead, the corpse lies there instead
                        &player_look, alt_held || (SDL_GetModState() & SDL_KMOD_ALT) != 0,   // D2's "Show Items" (Alt)
@@ -6464,7 +6555,7 @@ index 59369b9..5e9e460 100644
          if (net_game && net_game->trade.state != 0) {
              std::vector<d2d::d2s::Item> theirs;
              for (const auto& [id, stocked] : net_game->store_items) {
-@@ -2173,8 +2573,8 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2173,8 +2593,8 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
              draw_trade(framebuffer, *scene, trade.state, with.empty() ? std::string("Another player") : with, character.name, theirs, trade.ours, trade.their_gold,
                         trade.our_gold, trade_gold_typing ? &*trade_gold_typing : nullptr, held ? -1 : mouse.x, held ? -1 : mouse.y, nullptr);
          }
@@ -6475,7 +6566,7 @@ index 59369b9..5e9e460 100644
          if (quest_log_was_open && !quest_log.open) {    // shut by any means (FUN_00455ae0 → FUN_004a28d0)
              quest_log.open = true;
              quest_log_close(quest_log, quest_bits(), quest_state());
-@@ -2187,10 +2587,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2187,10 +2607,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
                              skill_pressed, held ? -1 : mouse.x, held ? -1 : mouse.y);
          if (waypoint.open)
              draw_waypoints(framebuffer, *scene, waypoint, character.header, character.expansion, level->id, mouse.x, mouse.y);
@@ -6496,7 +6587,7 @@ index 59369b9..5e9e460 100644
      }
  
 diff --git a/apps/d2d/town.hpp b/apps/d2d/town.hpp
-index caac2c9..573accb 100644
+index caac2c9..4a241e3 100644
 --- a/apps/d2d/town.hpp
 +++ b/apps/d2d/town.hpp
 @@ -5,6 +5,7 @@
@@ -6538,7 +6629,16 @@ index caac2c9..573accb 100644
      if (now < monster.stun_until) out.push_back("stunned");
      for (const auto& effect : { monster.curse, monster.cry })
          if (effect.skill >= 0 && now < effect.until)
-@@ -137,6 +140,7 @@ struct Town {
+@@ -128,6 +131,8 @@ std::pair<int, std::uint32_t> view_seq(const Scene& scene, int cls, const View&
+ // (FUN_004755a0: +0x18 toward +0x1c); a new light starts at its first
+ // radius (FUN_00474160; an overlay's InitRadius).
+ // ponytail: light quality is taken as high (2: shadows on).
++void frame_light_into(Lighting& lighting, const Scene& scene, const View& view, float cam_x, float cam_y, std::span<const View::Shot> effects = {}, int ambient = -1,
++                      std::span<const Unit> units = {}, const Unit* player_look = nullptr, std::uint32_t now = 0);
+ Lighting frame_light(const Scene& scene, const View& view, float cam_x, float cam_y, std::span<const View::Shot> effects = {}, int ambient = -1,
+                      std::span<const Unit> units = {}, const Unit* player_look = nullptr, std::uint32_t now = 0);
+ 
+@@ -137,6 +142,7 @@ struct Town {
      World world;                           // the game server's side (in-process: single player)
      const Level* level = nullptr;          // where the character is (the View's): the town, the Blood Moor, the Den of Evil
      d2d::rules::Rng rng{ 0x7f4a7c15u };    // the client's own rolls (which gossip, sound variations)
@@ -6546,15 +6646,17 @@ index caac2c9..573accb 100644
      Cues cues{ scene };                    // the world's sounds the View brought, due to play
      // The World's state by name, for the devctl verbs (admin and tests, on
      // the server's side); the client itself reads only `view`.
-@@ -148,6 +152,7 @@ struct Town {
+@@ -148,6 +154,9 @@ struct Town {
      float& target_x = world.target_x;
      float& target_y = world.target_y;
      LocalTransport net;                    // the commands to the World, as their wire form (single player)
 +    std::vector<View::MonsterView> sent_monster_storage;
++    Lighting frame_lighting;               // reused across frames (zero per-frame heap allocs)
++    std::vector<Unit> frame_extra;         // reused across frames (zero per-frame heap allocs)
      View view;                             // what the World told the client after its last tick
      ViewEncoder view_enc;                  // the host's memory of what this client was sent
      std::unique_ptr<NetGame> net_game;     // --join: a game on a game.exe host (its other players and monsters)
-@@ -187,6 +192,7 @@ struct Town {
+@@ -187,6 +196,7 @@ struct Town {
      std::string typed;                                      // this frame's typed text (SDL text input)
      struct ChatShown { std::string text; std::uint32_t until = 0; int colour = 0; std::size_t gold = 0; };   // gold: that many letters first in gold (a speaker's name)
      std::vector<ChatShown> chat_lines;                      // the top-left chat lines, oldest first
@@ -6562,7 +6664,7 @@ index caac2c9..573accb 100644
      std::optional<std::string> trade_gold_typing;           // a trade's gold, being typed (our bar clicked)
      int net_operate_waypoint = -1;                           // ... a waypoint: then 0x49 to this level
      std::uint32_t net_moving_until = 0;                      // such a 0x13 went: no following walks till the host moves us (0x15) or then
-@@ -200,11 +206,15 @@ struct Town {
+@@ -200,11 +210,15 @@ struct Town {
      bool press_on_ui = false;              // the held left button was pressed on the UI
      std::uint32_t world_ms = 0;            // the World's clock: when it last ticked
      float prev_x = 0, prev_y = 0;          // the player a tick before: the camera slides between the two
@@ -6579,7 +6681,7 @@ index caac2c9..573accb 100644
      bool pad_walking = false;                     // last frame's stick walk, to send a fresh walk once
      float pad_face_x = 0.707f, pad_face_y = 0.707f;   // the facing the pad last pointed (world, south at first)
      int pad_target = -1;                          // the monster the held button stays on
-@@ -216,7 +226,10 @@ struct Town {
+@@ -216,7 +230,10 @@ struct Town {
      struct PadFocus { int key = 0, x = 0, y = 0; };
      [[nodiscard]] std::optional<PadFocus> pad_focus() const;
      [[nodiscard]] std::vector<pad::Point> pad_snap_points() const;
@@ -6591,7 +6693,7 @@ index caac2c9..573accb 100644
      void pad_tab(int step);
      void pad_open_picker();
      std::unordered_map<int, Automap> other_automaps;   // other Layers' maps, while elsewhere
-@@ -259,6 +272,7 @@ struct Town {
+@@ -259,6 +276,7 @@ struct Town {
      StateClock state_clock;                // when each unit's states were first seen (their cast overlays)
      std::uint32_t walk_ms = 0;             // when the player last started or stopped walking (the client's clock)
      bool  player_ran = false;
@@ -6599,7 +6701,7 @@ index caac2c9..573accb 100644
      bool  inv_open = false;   // 'I' — inventory panel
      bool  char_open = false;  // 'C' — character panel
      bool  stats_down = false, skills_down = false;   // New Stats / New Skills held (DAT_007c02e4 / DAT_007c02e8)
-@@ -269,6 +283,17 @@ struct Town {
+@@ -269,6 +287,17 @@ struct Town {
  
      Town(const Scene* game_scene, CharCreateUI& player_character, int start_x = -1, int start_y = -1)
          : scene(game_scene), character(player_character), world(game_scene, start_x, start_y) {
@@ -6617,7 +6719,7 @@ index caac2c9..573accb 100644
          have_world = world.level && !world.level->dt1s.empty();
          view = world.view();
          level = view.level;
-@@ -320,6 +345,8 @@ struct Town {
+@@ -320,6 +349,8 @@ struct Town {
      [[nodiscard]] const d2d::rules::QuestBits& quest_bits() const;
      [[nodiscard]] QuestState quest_state() const { return { view.quest_log, view.game_quests, view.den_left }; }
      int view_act() const;
@@ -6626,7 +6728,7 @@ index caac2c9..573accb 100644
      void toggle_quest_log();               // Q and the mini-panel (FUN_004a3fe0)
      [[nodiscard]] QuestLogButton quest_log_button_now() const;
  
-@@ -338,6 +365,7 @@ struct Town {
+@@ -338,6 +369,7 @@ struct Town {
      int menu_after_speech = -1;                    // the NPC whose menu opens once its quest speech ends
      bool questdone_sound = false;                  // the quest log's done animation began (draw → update)
      bool quest_log_was_open = false;               // UI 0xf last frame: shutting it marks the animations seen (FUN_004a28d0)
@@ -6988,7 +7090,7 @@ index 0000000..cb415ba
 +};
 +}
 diff --git a/apps/d2d/world_view.cpp b/apps/d2d/world_view.cpp
-index 08ed03d..f30a3aa 100644
+index 08ed03d..6044334 100644
 --- a/apps/d2d/world_view.cpp
 +++ b/apps/d2d/world_view.cpp
 @@ -1,6 +1,9 @@
@@ -7229,19 +7331,42 @@ index 08ed03d..f30a3aa 100644
          const int want = see ? 0x80 : 0xff;
          const auto key = std::uint64_t(reinterpret_cast<std::uintptr_t>(level_key)) * 1000003u ^ (std::uint64_t(off) << 12 | std::uint64_t(type) << 6 | std::uint64_t(wall_index));
          auto found = fades.find(key);
-@@ -242,10 +207,58 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -242,10 +207,81 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
      };
  
      const auto& upal_splash = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
 +    // Lower walls (orientations 16..19: Pandemonium ledges, Act V cliffs)
 +    // hang beneath the ground plane and must render back-to-front before floors and units.
-+    for (int diag = -2 * kReach; diag <= 2 * kReach; ++diag) {
++    // Cache per-level presence so Acts I-III and dungeons skip the 625-cell sweep.
++    auto level_has_lower_walls = [&](const Level& lvl) -> bool {
++        if (lvl.lower_walls_flag >= 0) return lvl.lower_walls_flag != 0;
++        bool found = false;
++        if (!lvl.picks.empty()) {
++            if (!lvl.picks.packed_offsets.empty()) lvl.picks.restore();
++            for (const auto& pick : lvl.picks.values)
++                if (pick.layer == 0 && is_lower_wall(pick.orient) && !pick.hidden) { found = true; break; }
++        } else {
++            for (const auto& wall_layer : lvl.ds1.walls()) {
++                for (const auto& cell : wall_layer.cells)
++                    if (!cell.hidden && is_lower_wall(cell.wall_type)) { found = true; break; }
++                if (found) break;
++            }
++        }
++        lvl.lower_walls_flag = found ? 1 : 0;
++        return found;
++    };
++    bool any_lower_walls = level_has_lower_walls(level);
++    if (!any_lower_walls) {
++        for (const auto& neighbour : level.nearby)
++            if (level_has_lower_walls(*neighbour.level)) { any_lower_walls = true; break; }
++    }
++    if (any_lower_walls) for (int diag = -2 * kReach; diag <= 2 * kReach; ++diag) {
 +        for (int dx = std::max(-kReach, diag - kReach); dx <= std::min(kReach, diag + kReach); ++dx) {
 +            const int dy = diag - dx;
 +            const int cell_x = base_x + dx;
 +            const int cell_y = base_y + dy;
 +            const auto [cell_level, off] = cell_at(cell_x, cell_y);
-+            if (!cell_level) continue;
++            if (!cell_level || !level_has_lower_walls(*cell_level)) continue;
 +            if (!cell_level->picks.empty()) {
 +                for (const auto& pick : cell_level->picks[off])
 +                    if (pick.layer == 0 && is_lower_wall(pick.orient) && !pick.hidden)
@@ -7290,7 +7415,7 @@ index 08ed03d..f30a3aa 100644
              const int cell_x = base_x + dx;
              const int cell_y = base_y + dy;
              const auto [cell_level, off] = cell_at(cell_x, cell_y);
-@@ -257,9 +270,34 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -257,9 +293,34 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                  if (rain && (tile.material_flags & 2)) { const auto [splash_x, splash_y] = iso(cell_x, cell_y); rain->floor(rain->rng, splash_x, splash_y); }
              };
              if (!cell_level->picks.empty()) {                   // the tiles game.exe picked: floors, then shadows
@@ -7328,7 +7453,7 @@ index 08ed03d..f30a3aa 100644
                  continue;
              }
  
-@@ -294,20 +332,40 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -294,20 +355,40 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
          for (const auto& rain_splash : rain->splashes)
              if (const auto frames = scene.rain_splash[std::size_t(rain_splash.kind)].frames(); rain_splash.frame < int(frames.size()))
                  blit_additive(framebuffer, frames[std::size_t(rain_splash.frame)], upal_splash, nullptr, rain_splash.x, rain_splash.y);
@@ -7375,7 +7500,7 @@ index 08ed03d..f30a3aa 100644
      set_phase(MainPhase::IngameWalls);
      // Walls / trees / roofs — same row-major sweep, per-cell one-pass
      // draw. All non-floor orientation types share the same iso
-@@ -325,32 +383,20 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -325,32 +406,37 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
      // game.exe buckets tiles by cell too (FUN_004dd7c0: FUN_00643340 gives
      // the tile's cell of the screen grid, each cell a slot of lists).
      // ponytail: how it interleaves units with a cell's walls isn't traced.
@@ -7391,6 +7516,23 @@ index 08ed03d..f30a3aa 100644
 +    if(g_profile_render)g_render_profile.units=order.size();
      std::size_t next_unit = 0;
      const auto& upal0 = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
++    struct MappedPalSlot {
++        const d2d::palette::Palette* base = nullptr;
++        const std::uint8_t* map = nullptr;
++        d2d::palette::Palette pal;
++    };
++    std::array<MappedPalSlot, 4> pal_cache;
++    std::size_t pal_cache_next = 0;
++    auto cached_mapped = [&](const d2d::palette::Palette& base, const std::uint8_t* map) -> const d2d::palette::Palette& {
++        for (const auto& slot : pal_cache)
++            if (slot.base == &base && slot.map == map) return slot.pal;
++        auto& slot = pal_cache[pal_cache_next];
++        pal_cache_next = (pal_cache_next + 1) & 3;
++        slot.base = &base;
++        slot.map = map;
++        slot.pal = Scene::mapped(base, map);
++        return slot.pal;
++    };
      auto draw_units_through = [&](int diag) {
 +        const RenderScope profile_actors(g_render_profile.actors_ns);
          for (; next_unit < order.size() && diag_of(order[next_unit]) <= diag; ++next_unit) {
@@ -7413,7 +7555,7 @@ index 08ed03d..f30a3aa 100644
              // Its overlays: PreDraw ones behind it, the rest in front
              // (FUN_00470390: AnimRate x 16 / 256 frames a tick).
              auto draw_overs = [&](bool pre) {
-@@ -359,25 +405,58 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -359,25 +445,57 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                      const auto* spr = scene.overlay_sprite(*overlay.overlay);
                      if (!spr || elapsed_ms < overlay.start) continue;
                      const auto frames = std::uint32_t(std::min(overlay.overlay->frames, int(spr->frames_per_direction())));
@@ -7442,8 +7584,7 @@ index 08ed03d..f30a3aa 100644
 +            // A state's colour shift wins over the unit's own colour
 +            // (a monster's palshift / RandTransforms, an item's colormap).
 +            const auto* umap = unit.shift ? unit.shift : unit.cmap;
-+            const auto spal = umap ? Scene::mapped(lpal, umap) : d2d::palette::Palette{};
-+            const auto& upal = umap ? spal : lpal;
++            const auto& upal = (!umap || (unit.missile && unit.missile->trans)) ? lpal : cached_mapped(lpal, umap);
              std::array<int, 4> bounds{};
              if (unit.missile) {
 -                const auto cel = scene.missile_cels.find(unit.missile->name);
@@ -7482,7 +7623,7 @@ index 08ed03d..f30a3aa 100644
                  continue;
              }
              if (unit.sprite) {
-@@ -389,10 +468,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -389,10 +507,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                  if (items) items->push_back({ &unit, bounds });
              } else {
                  auto elapsed = std::uint32_t(float(elapsed_ms - unit.mode_ms) * unit.rate);
@@ -7495,7 +7636,7 @@ index 08ed03d..f30a3aa 100644
                  if (hovered && unit.name && !unit.name->empty()) bounds = composite_bounds(*unit.anim, unit.dir, elapsed, anchor_x, anchor_y);
              }
              draw_overs(false);
-@@ -401,8 +480,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -401,8 +519,10 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
              // frames at AnimRate 9.
              // ponytail: AnimRate read as frames a second; LoopWaitTime
              // (7000) not applied.
@@ -7508,7 +7649,7 @@ index 08ed03d..f30a3aa 100644
              // Last drawn unit under the cursor = the frontmost one.
              if (hovered && unit.name && !unit.name->empty()) {
                  if (mouse_x >= bounds[0] && mouse_x < bounds[2] && mouse_y >= bounds[1] && mouse_y < bounds[3])
-@@ -410,9 +491,11 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -410,9 +530,11 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
              }
          }
      };
@@ -7522,7 +7663,7 @@ index 08ed03d..f30a3aa 100644
              const int dy = diag - dx;
              const int cell_x = base_x + dx;
              const int cell_y = base_y + dy;
-@@ -421,19 +504,21 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -421,19 +543,21 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
              const auto& cell_map = cell_level->ds1;
              auto draw_wall = [&](int type, const d2d::dt1::Tile& tile, int wall_index) {
                  if (type != 15) { blit_cell(cell_x, cell_y, tile, 0, wall_alpha(cell_level, int(off), type, wall_index, cell_x, cell_y)); return; }
@@ -7553,7 +7694,7 @@ index 08ed03d..f30a3aa 100644
                  continue;
              }
              int wall_index = 0;
-@@ -443,7 +528,7 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -443,7 +567,7 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
                  if (cell.hidden) continue;
                  const int type = cell.wall_type;
                  if (type == 0) continue;         // floor marker in wall stream
@@ -7562,7 +7703,7 @@ index 08ed03d..f30a3aa 100644
                  if (auto* tile = find_tile(*cell_level, cell.style, cell.sequence, type)) draw_wall(type, *tile, wall_index);
                  // A corner (3) is two tiles: the second picked with orientation 4 (FUN_0066e9b0).
                  if (type == 3) if (auto* tile = find_tile(*cell_level, cell.style, cell.sequence, 4)) draw_wall(4, *tile, wall_index);
-@@ -451,68 +536,43 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
+@@ -451,68 +575,43 @@ void render_world(std::vector<std::uint8_t>& framebuffer,
          }
      }
      draw_units_through(1 << 20);
@@ -16390,7 +16531,7 @@ index 2287d6f..c14f878 100644
      // ticks, its aurastats (toblock dm56) on the player.
      // ponytail: the aura events (+0x84) and the passive part
 diff --git a/components/game/gamedata.cpp b/components/game/gamedata.cpp
-index 38ac389..c1677fb 100644
+index 38ac389..c6776f0 100644
 --- a/components/game/gamedata.cpp
 +++ b/components/game/gamedata.cpp
 @@ -24,6 +24,12 @@
@@ -16504,7 +16645,7 @@ index 38ac389..c1677fb 100644
      }
      npc.size_x = std::atoi(std::string(objects.get(row, "SizeX")).c_str());
      npc.size_y = std::atoi(std::string(objects.get(row, "SizeY")).c_str());
-@@ -618,15 +647,153 @@ void find_spawn_spots(Level& level) {
+@@ -618,15 +647,154 @@ void find_spawn_spots(Level& level) {
          }
  }
  
@@ -16640,6 +16781,7 @@ index 38ac389..c1677fb 100644
 +}
 +
  void finish_level(Level& level) {
++    level.lower_walls_flag = -1;
 +    std::vector<std::uint8_t>{}.swap(level.packed_tile_walk);
 +    level.tile_walk_count = 0;
 +    std::vector<std::uint8_t>{}.swap(level.packed_walk);
@@ -16660,7 +16802,7 @@ index 38ac389..c1677fb 100644
      // Collision grid from the same tiles the renderer draws: floors
      // (type 0) and walls/objects, but not shadows (13) or roofs (15).
      // A tile's 25 DT1 subtile flags OR straight into the grid, rows stored
-@@ -637,28 +804,59 @@ void finish_level(Level& level) {
+@@ -637,28 +805,59 @@ void finish_level(Level& level) {
      const int walk_width = map.width() * 5;
      level.walk.assign(std::size_t(walk_width) * std::size_t(map.height()) * 5, 0);
      auto stamp_tile = [&](int cell_x, int cell_y, const d2d::dt1::Tile& tile) {
@@ -16727,7 +16869,7 @@ index 38ac389..c1677fb 100644
          return;
      }
      for (int cell_y = 0; cell_y < map.height(); ++cell_y)
-@@ -675,12 +873,49 @@ void finish_level(Level& level) {
+@@ -675,12 +874,49 @@ void finish_level(Level& level) {
                  if (cell.wall_type == 3) stamp(cell_x, cell_y, cell.style, cell.sequence, 4);   // a corner's second tile (FUN_0066e9b0)
              }
          }
@@ -16780,7 +16922,7 @@ index 38ac389..c1677fb 100644
      std::vector<std::pair<const d2d::drlg::Dt1File*, std::string>> files;
      for (std::size_t row = 0; row < assets.lvl_types.size(); ++row)
          if (d2d::drlg::to_int(assets.lvl_types.get(row, "Id"), -1) == type)
-@@ -690,9 +925,9 @@ LevelDt1s load_level_dt1s(Level& level, d2d::mpq::Stack& mpqs, d2d::drlg::Outdoo
+@@ -690,9 +926,9 @@ LevelDt1s load_level_dt1s(Level& level, d2d::mpq::Stack& mpqs, d2d::drlg::Outdoo
          if (dt1s.heads.always[k]) files.emplace_back(dt1s.heads.always[k], std::array{ "Act1/Outdoors/Blank.dt1", "Act1/Barracks/InvisWal.dt1", "Act1/Barracks/Warp.dt1" }[k]);
      level.dt1s.reserve(files.size());                      // archive points into it
      for (const auto& [file_key, file] : files) {
@@ -16793,7 +16935,7 @@ index 38ac389..c1677fb 100644
      }
      return dt1s;
  }
-@@ -782,18 +1017,31 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
+@@ -782,18 +1018,31 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
      const auto own = made.size();
      auto built = d2d::drlg::level_room_tiles(made, level.plain, assets.data, dt1s.heads, level.id, d2d::drlg::warp_slots(assets, level.id), notes, order, std::move(outside), up_count);
      const int width = level.ds1.width(), height = level.ds1.height();
@@ -16833,7 +16975,7 @@ index 38ac389..c1677fb 100644
      };
      // FUN_0066db20's tile flags as FUN_0064c790 stamps them (2 / 0x40 / 0x80: 0x10, 0x01, 0x04).
      auto cell_of = [](std::uint32_t word) { return std::uint8_t((word & 0x10000000u ? 0x10 : 0) | (word & 0x20000u ? 0x01 : 0) | (word & 0x10000u ? 0x04 : 0)); };
-@@ -810,27 +1058,52 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
+@@ -810,27 +1059,52 @@ std::vector<d2d::drlg::BuiltRoom> lay_tiles(Level& level, const std::vector<d2d:
          if (holding >= 0 && step_of(holding) < step && (at->old_file != at->file || at->old_index != at->index))
              level.patches.push_back({ tile.x, tile.y, tile_of(at->old_file, at->old_index), tile_of(at->file, at->index) });
      }
@@ -16895,7 +17037,7 @@ index 38ac389..c1677fb 100644
          }
      return built;
  }
-@@ -875,6 +1148,12 @@ void relevel(Level& level, const std::vector<std::size_t>& came_up, const GameDa
+@@ -875,6 +1149,12 @@ void relevel(Level& level, const std::vector<std::size_t>& came_up, const GameDa
      if (outside.empty() && up_count == level.laid_up && (order == level.laid || (level.laid.empty() && std::ranges::is_sorted(order) && order.size() == count))) return;
      const auto start_ms = d2d::log::ms();
      std::vector<std::string> notes;
@@ -16908,7 +17050,7 @@ index 38ac389..c1677fb 100644
      const auto built = lay_tiles(level, level.rooms, order, notes, std::move(outside), up_count);
      for (const auto& room : built)
          if (room.seed) {
-@@ -909,7 +1188,7 @@ std::size_t set_level_tiles(Level& level, const d2d::drlg::OutdoorAssets& assets
+@@ -909,7 +1189,7 @@ std::size_t set_level_tiles(Level& level, const d2d::drlg::OutdoorAssets& assets
      level.plain = plain;
      const auto built = lay_tiles(level, made, {}, notes);
      std::size_t placed = 0;
@@ -16917,7 +17059,7 @@ index 38ac389..c1677fb 100644
      level.room1_seeds.assign(made.size(), 0);
      level.nopop_rooms.assign(made.size(), false);
      level.room_areas.assign(made.size(), {});
-@@ -998,7 +1277,7 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
+@@ -998,7 +1278,7 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
      const auto outdoor_level = d2d::rules::level_ids::act_of(level.id) == 2 ? d2d::drlg::act3_outdoor_level(assets.levels, game_data.act3_layout, level.id)
                                                                              : d2d::drlg::outdoor_level(assets.levels, game_data.layout_of(level.id), level.id);
      if (outdoor_level.rect.width == 0) { d2d::log::warn("{}: the layout didn't place it", level.name); return false; }
@@ -16926,7 +17068,7 @@ index 38ac389..c1677fb 100644
      assets.data.dt1s = &dt1s.heads;                          // stamps pick their shadows as they go (game.exe's rolls)
      auto outdoor = d2d::drlg::generate_outdoor(assets.data, outdoor_level, d2d::drlg::level_seed(game_data.map_seed, level.id));
      assets.data.dt1s = nullptr;
-@@ -1015,6 +1294,11 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
+@@ -1015,6 +1295,11 @@ bool build_outdoor(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::
      for (const auto& room : outdoor.rooms)
          level.road_rooms.push_back(room.kind == 1 && (outdoor.g2c[std::size_t(room.y / 8 * outdoor.cells_wide + room.x / 8)] & 0x80));
      level.rooms = std::move(outdoor.rooms);
@@ -16938,7 +17080,7 @@ index 38ac389..c1677fb 100644
      for (const auto& note : notes) d2d::log::info("  not implemented: {}", note);
      d2d::log::info("  {}: {}x{} tiles at ({}, {}), {} roads, {} tilesets, {} picked tiles, {} warp tiles, map seed {}", level.name,
                     level.ds1.width(), level.ds1.height(), level.world_x, level.world_y, outdoor.roads.size(), level.dt1s.size(), placed,
-@@ -1061,7 +1345,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
+@@ -1061,7 +1346,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
      level.ds1 = d2d::ds1::Map(width, height, 4, 2);
      level.world_x = rect[0];
      level.world_y = rect[1];
@@ -16947,7 +17089,7 @@ index 38ac389..c1677fb 100644
      const auto placed = set_level_tiles(level, assets, dt1s, made, {}, notes);
      level.rooms = std::move(made);
      for (const auto& note : notes) d2d::log::info("  not implemented: {}", note);
-@@ -1076,7 +1360,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
+@@ -1076,7 +1361,7 @@ bool build_maze(const GameData& game_data, d2d::mpq::Stack& mpqs, d2d::drlg::Out
  std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBuilder& builder, int id) {
      const auto start_ms = d2d::log::ms();
      std::lock_guard lock(builder.mutex);
@@ -16956,7 +17098,7 @@ index 38ac389..c1677fb 100644
      auto& assets = *builder.act1;
      const auto row = d2d::drlg::level_row(assets.levels, id);
      if (!row) return nullptr;
-@@ -1093,6 +1377,7 @@ std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBui
+@@ -1093,6 +1378,7 @@ std::unique_ptr<Level> build_level(const GameData& game_data, GameData::LevelBui
          if (num(builder.levels.get(row_index, "Id")) != id) continue;
          auto text = [&](std::string column) { return builder.levels.get(row_index, column); };
          level->layer = num(text("Layer"));
@@ -16964,7 +17106,7 @@ index 38ac389..c1677fb 100644
          level->light = level_light(text("Intensity"), text("Red"), text("Green"), text("Blue"));
          level->rain = text("Rain") == "1";
          level->teleport = d2d::drlg::to_int(text("Teleport"), 1);
-@@ -1191,13 +1476,20 @@ std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int
+@@ -1191,13 +1477,20 @@ std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int
  void GameData::want_level(int id) const {
      if (!builder || !builder->act1 || id == town.id || levels.contains(id) || builder->jobs.contains(id)
          || !std::ranges::contains(kBuiltLevels, id)) return;
@@ -16986,7 +17128,7 @@ index 38ac389..c1677fb 100644
              install_level(*this, job->first, finish_job(job->second, job->first));
              job = builder->jobs.erase(job);
          } else ++job;
-@@ -1207,6 +1499,7 @@ const Level* GameData::level(int id) const {
+@@ -1207,6 +1500,7 @@ const Level* GameData::level(int id) const {
      if (id == town.id) return &town;
      if (const auto found = levels.find(id); found != levels.end()) return found->second.get();
      want_level(id);
@@ -16994,7 +17136,7 @@ index 38ac389..c1677fb 100644
      const auto job = builder ? builder->jobs.find(id) : decltype(builder->jobs.end()){};
      if (!builder || job == builder->jobs.end()) return nullptr;
      auto level = finish_job(job->second, id);                    // built now, or waited for
-@@ -1219,6 +1512,15 @@ const Level* GameData::level(int id) const {
+@@ -1219,6 +1513,15 @@ const Level* GameData::level(int id) const {
  // it, and where its warps lead.
  void want_nearby(const GameData& game_data, const Level& level) {
      const auto& layout = game_data.layout_of(level.id);
@@ -17011,7 +17153,7 @@ index 38ac389..c1677fb 100644
      if (placement != layout.end())
          for (const auto& other_placement : layout)
 diff --git a/components/game/gamedata.hpp b/components/game/gamedata.hpp
-index d1a0c24..62550bf 100644
+index d1a0c24..3bbcd91 100644
 --- a/components/game/gamedata.hpp
 +++ b/components/game/gamedata.hpp
 @@ -111,6 +111,7 @@ struct Npc {
@@ -17099,14 +17241,38 @@ index d1a0c24..62550bf 100644
      std::vector<Npc> npcs;                             // what its DS1 places (and Cain)
      // The levels next to it in the act, (dx, dy) = their origin minus
      // ours, in cells. Past this map's edge, collision and
-@@ -224,9 +277,20 @@ struct Level {
+@@ -209,6 +262,7 @@ struct Level {
+     // of neighbouring levels.
+     struct Near { const Level* level; int dx, dy; };
+     mutable std::vector<Near> nearby;                  // linked as neighbours get built (install_level)
++    mutable std::int8_t lower_walls_flag = -1;         // -1 unknown, 0 none, 1 has orient 16..19 walls
+     [[nodiscard]] bool inside(float x, float y) const {
+         return x >= 0 && y >= 0 && x < float(ds1.width()) && y < float(ds1.height());
+     }
+@@ -222,11 +276,34 @@ struct Level {
+         return blocked_here(x, y, mask);
+     }
      [[nodiscard]] bool blocked_here(float x, float y, std::uint16_t mask = 0x09) const {
-         const int width = ds1.width() * 5, height = ds1.height() * 5;
-         const int screen_x = int(std::floor(x * 5)), screen_y = int(std::floor(y * 5));
--        if (screen_x < 0 || screen_y < 0 || screen_x >= width || screen_y >= height || walk.empty()) return true;
-+        if (screen_x < 0 || screen_y < 0 || screen_x >= width || screen_y >= height) return true;
++        return blocked_subtile_here(int(std::floor(x * 5)), int(std::floor(y * 5)), mask);
++    }
++    [[nodiscard]] bool blocked_subtile_here(int sx, int sy, std::uint16_t mask = 0x09) const {
++        const int width = ds1.width() * 5, height = ds1.height() * 5;
++        if (sx < 0 || sy < 0 || sx >= width || sy >= height) return true;
 +        if (walk.empty() && walk_grid().empty()) return true;
-         return walk[std::size_t(screen_y) * std::size_t(width) + std::size_t(screen_x)] & mask;
++        return (walk[std::size_t(sy) * std::size_t(width) + std::size_t(sx)] & mask) != 0;
++    }
++    [[nodiscard]] bool blocked_subtile(int sx, int sy, std::uint16_t mask = 0x09) const {
+         const int width = ds1.width() * 5, height = ds1.height() * 5;
+-        const int screen_x = int(std::floor(x * 5)), screen_y = int(std::floor(y * 5));
+-        if (screen_x < 0 || screen_y < 0 || screen_x >= width || screen_y >= height || walk.empty()) return true;
+-        return walk[std::size_t(screen_y) * std::size_t(width) + std::size_t(screen_x)] & mask;
++        if (sx < 0 || sy < 0 || sx >= width || sy >= height)
++            for (const auto& neighbour : nearby) {
++                const int nx = sx - neighbour.dx * 5, ny = sy - neighbour.dy * 5;
++                if (nx >= 0 && ny >= 0 && nx < neighbour.level->ds1.width() * 5 && ny < neighbour.level->ds1.height() * 5)
++                    return neighbour.level->blocked_subtile_here(nx, ny, mask);
++            }
++        return blocked_subtile_here(sx, sy, mask);
      }
 +    [[nodiscard]] bool interaction_clear(float x, float y, float to_x, float to_y, std::uint16_t mask = 0x805) const {
 +        const auto subtile = [](float cell) { return int(std::floor(cell * 5)); };
@@ -17121,7 +17287,7 @@ index d1a0c24..62550bf 100644
      // Can a small unit (the player, the merc, NPCs) stand at (x, y)? Its
      // collision pattern is a plus: the subtile and its four neighbours,
      // any of them with a bit of `mask` blocks — FUN_0064d4e0, collision
-@@ -280,6 +344,7 @@ struct Level {
+@@ -280,6 +357,7 @@ struct Level {
          return std::nullopt;
      }
      std::pair<float, float> start{ -1.f, -1.f };            // cells: where a player joining arrives; see load_world
@@ -17129,7 +17295,7 @@ index d1a0c24..62550bf 100644
      std::pair<float, float> portal_spot{ -1.f, -1.f };      // cells: a town's portal arrival (DS1 special 33, spawn index 11)
      // Every spawn index's spot (the first tile of each; -1 none): 5 is where
      // an act change of kind 5 lands (Warriv's way back west, FUN_0054b830).
-@@ -337,7 +402,12 @@ struct Level {
+@@ -337,7 +415,12 @@ struct Level {
      std::size_t laid_up = 0;                           // and how many of them were up (their spawn areas merged)
      // The walk grid as the tiles alone make it (finish_level, before any
      // footprint): what room_objects' collision starts from.
@@ -17143,7 +17309,7 @@ index d1a0c24..62550bf 100644
      // How many of `npcs` the level has before any room populates (off-room
      // units, Tristram Cain): a new game cuts `npcs` back to these.
      std::size_t npc_base = 0;
-@@ -351,13 +421,19 @@ struct Level {
+@@ -351,13 +434,19 @@ struct Level {
  // standalone server loads no graphics beyond the levels' tiles.
  // A Level's DT1s carry pixels only when GameData::tile_pixels (the client).
  struct GameData {
@@ -17164,7 +17330,7 @@ index d1a0c24..62550bf 100644
          int           action = -1;
          std::uint32_t cof_speed = 0, cof_frames = 0, directions = 0;
          // One frame's length: 25 ticks/s, speed/256 frames a tick.
-@@ -380,7 +456,7 @@ struct GameData {
+@@ -380,7 +469,7 @@ struct GameData {
      const AnimTiming& composite_timing(int d2s_class, int mode, const std::array<std::uint8_t, 32>& gfx) const;   // tints ignored
      // data\global\animdata.d2 by COF name: the game's rate source (COFs of
      // walk/run modes store 0), frames per direction and the event frame.
@@ -17173,7 +17339,7 @@ index d1a0c24..62550bf 100644
      std::unordered_map<std::string, AnimInfo> anim_data;
      using Appearance = std::array<std::uint8_t, 32>;   // the save's 16 layer graphics, then their 16 tints
      std::vector<d2d::compcode::Entry> comp;         // appearance byte -> component
-@@ -405,6 +481,9 @@ struct GameData {
+@@ -405,6 +494,9 @@ struct GameData {
      // (overlay1..4) and once as it starts (castoverlay); the colour worn
      // items of itemtype take (itemtrans).
      struct StateInfo {
@@ -17183,7 +17349,7 @@ index d1a0c24..62550bf 100644
          int pri = 0, shift = -1, item_colour = -1;
          std::string item_type;
          std::array<const OverlayInfo*, 4> over{};
-@@ -422,7 +501,7 @@ struct GameData {
+@@ -422,7 +514,7 @@ struct GameData {
      [[nodiscard]] Appearance look_of(const std::vector<d2d::d2s::Item>& items, std::span<const std::string_view> active_states = {}) const {
          std::vector<d2d::compcode::Worn> worn;
          for (const auto& item : items)
@@ -17192,7 +17358,7 @@ index d1a0c24..62550bf 100644
                  int colour = item_colours.of(item.quality, item.unique_id, item.set_id, item.prefix, item.suffix, item.affixes, item.class_affix,
                                          item.socketed && !item.socketed_items.empty() ? item.socketed_items[0].code : std::string{});
                  if (const auto piece = item_pieces.find(item.code); piece != item_pieces.end() && item_types)
-@@ -452,16 +531,24 @@ struct GameData {
+@@ -452,16 +544,24 @@ struct GameData {
      // Decode the levels' tile pixels (the client draws them); a headless
      // server keeps only the tiles' headers and walk flags.
      bool tile_pixels = false;
@@ -17218,7 +17384,7 @@ index d1a0c24..62550bf 100644
      // String keys for item names, indexed the way the save's IDs are (see
      // item_lines): uniques/sets by row without separators, magic affixes by
      // raw row, rare names by raw row, runewords by RunewordN rank.
-@@ -481,7 +568,6 @@ struct GameData {
+@@ -481,7 +581,6 @@ struct GameData {
          int spell_desc = 0, spell_calc = 0, spell_stat = -1;
      };
      std::unordered_map<std::string, ItemDesc> item_desc;
@@ -17226,7 +17392,7 @@ index d1a0c24..62550bf 100644
      // ItemStatCost.txt description columns, by stat ID, and what the skill
      // descfuncs need: skill name keys by skill ID, CharStats strings by class.
      struct StatDesc {
-@@ -554,6 +640,8 @@ struct GameData {
+@@ -554,6 +653,8 @@ struct GameData {
      // builds and links outdoor neighbours (Level::nearby). load.hpp.
      mutable std::map<int, std::unique_ptr<Level>> levels;
      const Level* level(int id) const;
@@ -17235,7 +17401,7 @@ index d1a0c24..62550bf 100644
      // The town of level `id`'s act: the camp, or a later act's town (built
      // on demand like any level; null while its act isn't built).
      [[nodiscard]] const Level* town_of(int id) const { return level(d2d::rules::level_ids::kActTowns[std::size_t(d2d::rules::level_ids::act_of(id))]); }
-@@ -571,6 +659,7 @@ struct GameData {
+@@ -571,6 +672,7 @@ struct GameData {
      std::array<std::string, 2> unique_formats;         // strings 0x6b9 ("%0 %1"), 0x6ba ("%0 %1 %2")
      std::vector<d2d::rules::ShrineRow> shrines;        // Shrines.txt
      std::vector<std::array<int, 4>> area_level;        // Levels.txt MonLvl1Ex..3Ex, then classic MonLvl1, by Id
@@ -17243,7 +17409,7 @@ index d1a0c24..62550bf 100644
      std::vector<d2d::rules::LevelMon> level_mon;       // Levels.txt monster columns, by Id
      std::vector<d2d::rules::ObjGroup> obj_groups;      // objgroup.txt rows by Offset (FUN_00552610)
      std::vector<std::uint8_t> obj_subclass;            // objects.txt SubClass by Id (+0x167: 552610's throttle, 0x40 a waypoint)
-@@ -581,6 +670,7 @@ struct GameData {
+@@ -581,6 +683,7 @@ struct GameData {
      std::vector<d2d::drlg::Placed> act2_layout;        // act 2's (its own act tiles: the acts overlap)
      d2d::drlg::Act3Layout act3_layout;                 // act 3's, and its jungle's cells
      std::vector<d2d::drlg::Placed> act4_layout;        // act 4's
@@ -17251,7 +17417,7 @@ index d1a0c24..62550bf 100644
      // The layout level `id`'s act placed it in (empty for acts not laid out).
      [[nodiscard]] const std::vector<d2d::drlg::Placed>& layout_of(int id) const {
          static const std::vector<d2d::drlg::Placed> kNone;
-@@ -589,6 +679,7 @@ struct GameData {
+@@ -589,6 +692,7 @@ struct GameData {
              case 1: return act2_layout;
              case 2: return act3_layout.levels;
              case 3: return act4_layout;
@@ -17259,7 +17425,7 @@ index d1a0c24..62550bf 100644
              default: return kNone;
          }
      }
-@@ -616,9 +707,19 @@ struct GameData {
+@@ -616,9 +720,19 @@ struct GameData {
      struct MonSound {
          std::array<int, 2> attack{}, weapon{}, att_del{}, wea_del{}, att_prb{ 100, 100 };
          int hit = 0, death = 0, hit_del = 0, death_del = 0;
@@ -17279,7 +17445,7 @@ index d1a0c24..62550bf 100644
      fs::path data_dir;                                  // the MPQs' folder
      // CharStats WalkVelocity / RunVelocity by d2s class. Running adds
      // run*100/walk - 100 to velocitypercent (FUN_00620e80): +50%.
-@@ -635,27 +736,29 @@ struct GameData {
+@@ -635,27 +749,29 @@ struct GameData {
      // (FUN_0064b860), ToHit (rolls the attack rating), CollideKill (spent on
      // its first hit; else flies through), Pierce (may fly on, stat 328 %),
      // pSrvHitFunc (+0x0e, table 0x73c840) and its sHitPar1 (+0x4c).
@@ -17314,7 +17480,7 @@ index d1a0c24..62550bf 100644
      Npc town_portal;                                       // object 59 (TP): a town portal's look and light
      std::unordered_map<std::string, std::string> thrown;   // a throwing weapon's code: its Missiles.txt row (weapons.txt missiletype)
      std::vector<std::size_t> mon_bin;                  // game.exe's MonStats unit ids -> rows (no Expansion row)
-@@ -799,16 +902,18 @@ struct GameData::LevelBuilder {
+@@ -799,16 +915,18 @@ struct GameData::LevelBuilder {
  // The levels d2d builds so far: Act 1's (the town is GameData::town),
  // Act 2's, Kurast Docks (75: Meshif's boat lands there), the jungle
  // (76-78), Kurast up to Travincal (79-83) and its dungeons (84-102),
@@ -17335,7 +17501,7 @@ index d1a0c24..62550bf 100644
  CofAnim npc_cof(const d2d::mpq::Stack& mpqs, const Npc& npc, std::string_view mode);
  
  std::vector<std::string> split_variants(std::string_view text);
-@@ -942,7 +1047,7 @@ void finish_level(Level& level);
+@@ -942,7 +1060,7 @@ void finish_level(Level& level);
  [[nodiscard]] inline bool in_town(const Level* level) { return level && d2d::rules::level_ids::is_town(level->id); }
  // A town's spawn spots from its DS1 specials: Level::start, portal_spot.
  void find_spawn_spots(Level& level);
@@ -21465,9 +21631,23 @@ index 273b4ae..53c6045 100644
  
  }  // namespace d2d::rules::level_ids
 diff --git a/components/rules/light.hpp b/components/rules/light.hpp
-index af53d25..80afdd0 100644
+index af53d25..375aae9 100644
 --- a/components/rules/light.hpp
 +++ b/components/rules/light.hpp
+@@ -88,11 +88,11 @@ struct LightGrid {
+         return grid_x < 0 || grid_y < 0 || grid_x >= grid_size || grid_y >= grid_size || blocked[std::size_t(grid_y * grid_size + grid_x)];
+     }
+     // Centred on the player's subtile, all at the ambient (FUN_004744b0).
+-    void reset(int player_x, int player_y, int ambient, int size = kGame) {
++    void reset(int player_x, int player_y, int ambient, int size = kGame, bool need_blocked = true) {
+         grid_size = size;
+         origin_x = player_x - grid_size / 2; origin_y = player_y - grid_size / 2;
+         values.assign(std::size_t(grid_size * grid_size), std::uint8_t(std::clamp(ambient, 0, 255)));
+-        blocked.assign(std::size_t(grid_size * grid_size), 0);
++        if (need_blocked) blocked.assign(std::size_t(grid_size * grid_size), 0);
+     }
+     // FUN_00475aa0: the entry for subtile (sx, sy), clamped to the edge.
+     [[nodiscard]] int at(int subtile_x, int subtile_y) const {
 @@ -109,6 +109,30 @@ struct LightGrid {
      // of its square takes (r − d) · i / r, d the distance (FUN_004740d0:
      // 0.96 · the longer side + 0.4 · the shorter, in 1/1024ths).
