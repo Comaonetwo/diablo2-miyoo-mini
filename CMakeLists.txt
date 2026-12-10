@@ -369,3 +369,8 @@ add_executable(d2-combat-feedback-test tests/combat_feedback.cpp src/disc_stream
 target_include_directories(d2-combat-feedback-test PRIVATE src)
 target_link_libraries(d2-combat-feedback-test PRIVATE game dcc)
 add_game_data_test(combat-feedback d2-combat-feedback-test)
+
+add_executable(d2-acts14-combat-fixes-test tests/acts14_combat_fixes.cpp src/disc_stream.cpp)
+target_include_directories(d2-acts14-combat-fixes-test PRIVATE src)
+target_link_libraries(d2-acts14-combat-fixes-test PRIVATE game dcc)
+add_game_data_test(acts14-combat-fixes d2-acts14-combat-fixes-test)
