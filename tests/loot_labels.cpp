@@ -66,5 +66,32 @@ int main(){
  assert(wrapped.step(UINT32_MAX-149,true)==0);
  assert(wrapped.step(0,true)==.5f);
  assert(wrapped.step(150,true)==1);
+ // Bit-exact equivalence across all RGB/alpha/fade combinations against scalar /255 reference.
+ for(bool selected:{false,true})for(float fade:{0.25f,0.5f,0.75f,1.0f}){
+  constexpr int w=32;
+  std::vector<std::uint8_t> a(w*600*4),b;
+  for(std::size_t i=0;i<a.size();++i)a[i]=std::uint8_t((i*37+11)&255);
+  for(int y=0;y<24;++y)for(int x=0;x<w;++x)a[(y*w+x)*4+3]=(x+y)%3==0?254:255;
+  b=a;
+  const int fade_i=int(std::clamp(fade,0.f,1.f)*255);
+  const int opacity=selected?255:255-fade_i*160/255;
+  const int actor_opacity=opacity*(255-fade_i)/255;
+  auto draw_label=[&](std::vector<std::uint8_t>& fb){
+   for(int y=4;y<16;++y)for(int x=4;x<24;++x){
+    auto* p=fb.data()+(y*w+x)*4;
+    if((x*3+y)%4){p[0]=std::uint8_t(x*9);p[1]=std::uint8_t(y*11);p[2]=std::uint8_t((x+y)*7);p[3]=255;}
+   }
+  };
+  {const d2mini::LootLabelComposite blend(a,w,{4,4,24,16},fade,selected);draw_label(a);}
+  auto before=b;draw_label(b);
+  for(int y=0;y<22;++y)for(int x=0;x<28;++x){
+   auto* d=b.data()+(y*w+x)*4;const auto* s=before.data()+(y*w+x)*4;
+   if(std::memcmp(d,s,4)==0)continue;
+   const int alpha=s[3]==254?actor_opacity:opacity;
+   for(int c=0;c<3;++c)d[c]=std::uint8_t((d[c]*alpha+s[c]*(255-alpha)+127)/255);
+   d[3]=s[3];
+  }
+  assert(a==b);
+ }
  std::puts("PASS loot combat fade: 300 ms both directions, selected label readability, exact actor preservation, faded background and clipped labels");
 }

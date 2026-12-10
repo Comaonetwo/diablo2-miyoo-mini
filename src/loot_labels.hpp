@@ -39,17 +39,52 @@ public:
   const int pixels = x1_ - x0_;
   if (pixels == 0) return;
   const auto row_bytes = std::size_t(pixels) * 4;
-  const int actor_opacity = opacity_ * (255 - fade_) / 255;
+  const unsigned opacity = unsigned(opacity_);
+  const unsigned inv_opacity = 255u - opacity;
+  const unsigned actor_opacity = unsigned(opacity_ * (255 - fade_) / 255);
+  const unsigned inv_actor = 255u - actor_opacity;
+  const bool selected_full = (opacity == 255u);
+  const bool actor_zero = (actor_opacity == 0u);
   for (int y = y0_; y < y1_; ++y) {
    auto* drawn = frame_.data() + (y * width_ + x0_) * 4;
    const auto* before = saved_.data() + std::size_t(y - y0_) * row_bytes;
    if (std::memcmp(drawn, before, row_bytes) == 0) continue;
-   for (int x = 0; x < pixels; ++x, drawn += 4, before += 4) {
-    if (std::memcmp(drawn, before, 4) == 0) continue;
-    const int alpha = before[3] == 254 ? actor_opacity : opacity_;
-    for (int c = 0; c < 3; ++c)
-     drawn[c] = std::uint8_t((drawn[c] * alpha + before[c] * (255 - alpha) + 127) / 255);
-    drawn[3] = before[3];
+   if (selected_full && actor_zero) {
+    for (int x = 0; x < pixels; ++x, drawn += 4, before += 4) {
+     std::uint32_t dp, bp;
+     std::memcpy(&dp, drawn, 4);
+     std::memcpy(&bp, before, 4);
+     if (dp == bp) continue;
+     if (before[3] == 254) std::memcpy(drawn, before, 4);
+     else drawn[3] = before[3];
+    }
+   } else if (selected_full) {
+    for (int x = 0; x < pixels; ++x, drawn += 4, before += 4) {
+     std::uint32_t dp, bp;
+     std::memcpy(&dp, drawn, 4);
+     std::memcpy(&bp, before, 4);
+     if (dp == bp) continue;
+     if (before[3] == 254) {
+      drawn[0] = std::uint8_t((unsigned(drawn[0]) * actor_opacity + unsigned(before[0]) * inv_actor + 127u) / 255u);
+      drawn[1] = std::uint8_t((unsigned(drawn[1]) * actor_opacity + unsigned(before[1]) * inv_actor + 127u) / 255u);
+      drawn[2] = std::uint8_t((unsigned(drawn[2]) * actor_opacity + unsigned(before[2]) * inv_actor + 127u) / 255u);
+     }
+     drawn[3] = before[3];
+    }
+   } else {
+    for (int x = 0; x < pixels; ++x, drawn += 4, before += 4) {
+     std::uint32_t dp, bp;
+     std::memcpy(&dp, drawn, 4);
+     std::memcpy(&bp, before, 4);
+     if (dp == bp) continue;
+     const bool is_actor = before[3] == 254;
+     const unsigned alpha = is_actor ? actor_opacity : opacity;
+     const unsigned inv = is_actor ? inv_actor : inv_opacity;
+     drawn[0] = std::uint8_t((unsigned(drawn[0]) * alpha + unsigned(before[0]) * inv + 127u) / 255u);
+     drawn[1] = std::uint8_t((unsigned(drawn[1]) * alpha + unsigned(before[1]) * inv + 127u) / 255u);
+     drawn[2] = std::uint8_t((unsigned(drawn[2]) * alpha + unsigned(before[2]) * inv + 127u) / 255u);
+     drawn[3] = before[3];
+    }
    }
   }
  }

@@ -10069,7 +10069,7 @@ index 5515504..4206c72 100644
  
  }  // namespace d2d::dt1
 diff --git a/components/font/font.hpp b/components/font/font.hpp
-index 7036af4..6bc997d 100644
+index 7036af4..60a39d8 100644
 --- a/components/font/font.hpp
 +++ b/components/font/font.hpp
 @@ -24,9 +24,12 @@
@@ -10113,7 +10113,7 @@ index 7036af4..6bc997d 100644
  struct Glyph {
      std::uint16_t code{};
      std::uint8_t  width{};    // advance width (blit + cursor advance)
-@@ -42,19 +66,39 @@ struct Glyph {
+@@ -42,35 +66,78 @@ struct Glyph {
      std::uint16_t frame{};    // index into the DC6 sheet
  };
  
@@ -10156,35 +10156,47 @@ index 7036af4..6bc997d 100644
      [[nodiscard]] std::size_t glyph_count() const noexcept { return glyphs_.size(); }
  
      // Nullptr when the char isn't in the font — caller decides whether to
-@@ -67,10 +111,26 @@ public:
+     // skip, substitute, or throw.
+     [[nodiscard]] const Glyph* find(std::uint16_t code) const {
++        if (code < 256) return has_fast_glyph_[code] ? &fast_glyphs_[code] : nullptr;
+         auto found = glyphs_.find(code);
+         return found == glyphs_.end() ? nullptr : &found->second;
+     }
+ 
      // Total advance width of `text` (single-line — no newline handling yet).
      [[nodiscard]] int measure(std::string_view text) const {
++        const int sc = scale();
          int width = 0;
 -        for (unsigned char letter : text) if (auto* glyph = find(letter)) width += glyph->width;
-+        for (unsigned char letter : text) if (auto* glyph = find(letter)) width += scaled(glyph->width);
++        for (unsigned char letter : text) if (auto* glyph = find(letter)) width += (int(glyph->width) * sc + 50) / 100;
          return width;
      }
  
 +    [[nodiscard]] int ink_width(std::string_view text) const {
++        const int sc = scale();
 +        int advance=0,right=0;
-+        for(unsigned char c:text)if(const auto* glyph=find(c)){right=std::max(right,advance+scaled(int(sheet_.frame_size(0,glyph->frame).first)));advance+=scaled(glyph->width);}
++        for(unsigned char c:text)if(const auto* glyph=find(c)){right=std::max(right,advance+(int(sheet_.frame_size(0,glyph->frame).first)*sc+50)/100);advance+=(int(glyph->width)*sc+50)/100;}
 +        return std::max(advance,right+(coverage_&&!text.empty()?1:0));
 +    }
 +    // Actual visible glyph extents, including antialiasing and the bold pass.
 +    [[nodiscard]] std::array<int,4> ink_bounds(std::string_view text) const {
++        const int sc = scale();
 +        int advance=0,left=1<<20,top=1<<20,right=0,bottom=0;
 +        for(unsigned char c:text)if(const auto* glyph=find(c)){
-+            auto [it,fresh]=ink_.try_emplace(c,std::array<int,4>{1<<20,1<<20,0,0});
-+            if(fresh){const auto& frame=sheet_.frame(0,glyph->frame);auto& b=it->second;
-+                for(unsigned y=0;y<frame.height;++y)for(unsigned x=0;x<frame.width;++x)if(frame.pixels[y*frame.width+x]){b[0]=std::min(b[0],int(x));b[1]=std::min(b[1],int(y));b[2]=std::max(b[2],int(x)+1);b[3]=std::max(b[3],int(y)+1);}}
-+            const auto& b=it->second;if(b[2]){left=std::min(left,advance+scaled(b[0]));top=std::min(top,scaled(b[1]));right=std::max(right,advance+scaled(b[2]));bottom=std::max(bottom,scaled(b[3]));}advance+=scaled(glyph->width);
++            if(!has_fast_ink_[c]){
++                std::array<int,4> b{1<<20,1<<20,0,0};
++                const auto& frame=sheet_.frame(0,glyph->frame);
++                for(unsigned y=0;y<frame.height;++y)for(unsigned x=0;x<frame.width;++x)if(frame.pixels[y*frame.width+x]){b[0]=std::min(b[0],int(x));b[1]=std::min(b[1],int(y));b[2]=std::max(b[2],int(x)+1);b[3]=std::max(b[3],int(y)+1);}
++                fast_ink_[c]=b;has_fast_ink_[c]=1;
++            }
++            const auto& b=fast_ink_[c];if(b[2]){left=std::min(left,advance+(b[0]*sc+50)/100);top=std::min(top,(b[1]*sc+50)/100);right=std::max(right,advance+(b[2]*sc+50)/100);bottom=std::max(bottom,(b[3]*sc+50)/100);}advance+=(int(glyph->width)*sc+50)/100;
 +        }
 +        if(left==1<<20)return {0,0,0,0};return {left,top,right+int(g_bold_text||coverage_),bottom};
 +    }
      // Blit `text` at (x, y) into `fb` (row-major RGBA, size fbW*fbH*4).
      // Uses `pal` to map DC6 palette indices; glyph background (index 0) is
      // transparent. y is the TOP of the glyph row. Returns the cursor's
-@@ -94,38 +154,297 @@ public:
+@@ -94,38 +161,405 @@ public:
                      int x, int y, std::string_view text,
                      std::uint8_t tint_red, std::uint8_t tint_green, std::uint8_t tint_blue,
                      int clip_y0 = 0, int clip_y1 = 1 << 30) const {
@@ -10198,13 +10210,13 @@ index 7036af4..6bc997d 100644
 +            g_pending_panel_text.push_back({this,&pal,std::string(text),*g_panel_text_transform,x,y,scale(),clip_y0,clip_y1,tint_red,tint_green,tint_blue,g_readable_text,g_bold_text});
 +            return x+measure(text);
 +        }
-+        const int origin=x;const bool contrast=g_readable_text&&(coverage_||pixel_height()<=16);
++        const int origin=x;const int sc=scale();const bool contrast=g_readable_text&&(coverage_||pixel_height()<=16);
 +        for(int pass=contrast?0:1;pass<((g_bold_text||coverage_)?3:2);++pass){x=origin;
 +            for (unsigned char letter : text) {
 +                const auto* glyph=find(letter);if(!glyph)continue;
 +                const auto& frame=sheet_.frame(0,glyph->frame);
-+                blit_glyph_tinted(framebuffer,fbW,fbH,pal,frame,x+(pass!=1),y+(pass==0),pass?tint_red:0,pass?tint_green:0,pass?tint_blue:0,clip_y0,clip_y1,scale(),pass==2,coverage_);
-+                x+=scaled(glyph->width);
++                blit_glyph_tinted(framebuffer,fbW,fbH,pal,frame,x+(pass!=1),y+(pass==0),pass?tint_red:0,pass?tint_green:0,pass?tint_blue:0,clip_y0,clip_y1,sc,pass==2,coverage_);
++                x+=(int(glyph->width)*sc+50)/100;
 +            }
          }
          return x;
@@ -10263,14 +10275,14 @@ index 7036af4..6bc997d 100644
 +                colour.r = colour.g = colour.b = boosted;
 +            }
 +            const std::uint8_t rgb[]{
-+                untinted ? colour.r : std::uint8_t(int(colour.r) * tint_red / 255),
-+                untinted ? colour.g : std::uint8_t(int(colour.g) * tint_green / 255),
-+                untinted ? colour.b : std::uint8_t(int(colour.b) * tint_blue / 255)
++                untinted ? colour.r : std::uint8_t(unsigned(colour.r) * tint_red / 255u),
++                untinted ? colour.g : std::uint8_t(unsigned(colour.g) * tint_green / 255u),
++                untinted ? colour.b : std::uint8_t(unsigned(colour.b) * tint_blue / 255u)
 +            };
 +            if (blend && opacity < 255) {
 +                const unsigned inv = 255 - opacity;
 +                for (int c = 0; c < 3; ++c) {
-+                    const auto value = std::uint8_t((unsigned(rgb[c]) * opacity + unsigned(pixel[c]) * inv + 127) / 255);
++                    const auto value = std::uint8_t((unsigned(rgb[c]) * opacity + unsigned(pixel[c]) * inv + 127u) / 255u);
 +                    pixel[c] = brighten ? std::max(pixel[c], value) : value;
 +                }
 +            } else {
@@ -10295,7 +10307,7 @@ index 7036af4..6bc997d 100644
 +                            const unsigned inv = 255 - opacity;
 +                            const std::uint8_t rgb[]{tint_red, tint_green, tint_blue};
 +                            for (int c = 0; c < 3; ++c) {
-+                                const auto value = std::uint8_t((unsigned(rgb[c]) * opacity + unsigned(pixel[c]) * inv + 127) / 255);
++                                const auto value = std::uint8_t((unsigned(rgb[c]) * opacity + unsigned(pixel[c]) * inv + 127u) / 255u);
 +                                pixel[c] = brighten ? std::max(pixel[c], value) : value;
 +                            }
 +                        }
@@ -10314,9 +10326,30 @@ index 7036af4..6bc997d 100644
 +
 +        // Separable 1D area sampling for scaled glyphs (bit-exact with 2D sum):
 +        // accumulate vertical overlaps per source column once per row, then
-+        // combine horizontally across the 1..N overlapping source columns.
++        // combine horizontally across the overlapping source columns.
 +        constexpr std::uint32_t kMaxFastWidth = 128;
 +        if (fw <= kMaxFastWidth) {
++            // For upscaling (p >= 100), every destination column overlaps at most
++            // 2 source columns; precompute (sx0, w0, w1) once per glyph instead of
++            // scanning source columns on every row.
++            constexpr int kMaxOutSpan = 256;
++            struct SpanX { std::uint8_t sx0, w0, w1; };
++            std::array<SpanX, kMaxOutSpan> x_spans;
++            const int out_w = x_end - x_begin;
++            int active_out_w = 0;
++            const bool fast_up = (p >= 100u && out_w <= kMaxOutSpan);
++            if (fast_up) {
++                unsigned sx_cur = unsigned(x_begin) * 100u / p;
++                for (int i = 0; i < out_w; ++i) {
++                    const unsigned x0 = unsigned(x_begin + i) * 100u, x1 = x0 + 100u;
++                    while (sx_cur < fw && (sx_cur + 1u) * p <= x0) ++sx_cur;
++                    if (sx_cur >= fw) break;
++                    const unsigned w0 = std::min(x1, (sx_cur + 1u) * p) - x0;
++                    const unsigned w1 = (sx_cur + 1u < fw && (sx_cur + 1u) * p < x1) ? (x1 - (sx_cur + 1u) * p) : 0u;
++                    x_spans[std::size_t(i)] = { std::uint8_t(sx_cur), std::uint8_t(w0), std::uint8_t(w1) };
++                    active_out_w = i + 1;
++                }
++            }
 +            unsigned sy_start = unsigned(y_begin) * 100 / p;
 +            if (coverage) {
 +                std::array<unsigned, kMaxFastWidth> col_sum;
@@ -10338,6 +10371,38 @@ index 7036af4..6bc997d 100644
 +                        }
 +                    }
 +                    auto* dst_row = framebuffer.data() + std::size_t(dst_y + gy) * fbW * 4;
++                    if (fast_up) {
++                        auto* pixel = dst_row + std::size_t(dst_x + x_begin) * 4;
++                        for (int i = 0; i < active_out_w; ++i, pixel += 4) {
++                            const auto sp = x_spans[std::size_t(i)];
++                            unsigned opacity;
++                            if (single_y) {
++                                if (!sp.w1 && sp.w0 == 100u) {
++                                    opacity = single_row[sp.sx0];
++                                } else {
++                                    const unsigned sum = unsigned(single_row[sp.sx0]) * sp.w0
++                                        + (sp.w1 ? unsigned(single_row[sp.sx0 + 1u]) * sp.w1 : 0u);
++                                    opacity = std::uint8_t((sum * 100u + 5000u) / 10000u);
++                                }
++                            } else {
++                                const unsigned sum = col_sum[sp.sx0] * sp.w0
++                                    + (sp.w1 ? col_sum[sp.sx0 + 1u] * sp.w1 : 0u);
++                                opacity = std::uint8_t((sum + 5000u) / 10000u);
++                            }
++                            if (!opacity) continue;
++                            if (opacity == 255u) {
++                                for (int c = 0; c < 3; ++c) pixel[c] = brighten ? std::max(pixel[c], rgb[c]) : rgb[c];
++                            } else {
++                                const unsigned inv = 255u - opacity;
++                                for (int c = 0; c < 3; ++c) {
++                                    const auto value = std::uint8_t((unsigned(rgb[c]) * opacity + unsigned(pixel[c]) * inv + 127u) / 255u);
++                                    pixel[c] = brighten ? std::max(pixel[c], value) : value;
++                                }
++                            }
++                            pixel[3] = 255;
++                        }
++                        continue;
++                    }
 +                    unsigned sx_start = unsigned(x_begin) * 100 / p;
 +                    for (int gx = x_begin; gx < x_end; ++gx) {
 +                        const unsigned x0 = unsigned(gx) * 100, x1 = x0 + 100;
@@ -10368,7 +10433,7 @@ index 7036af4..6bc997d 100644
 +                        } else {
 +                            const unsigned inv = 255 - opacity;
 +                            for (int c = 0; c < 3; ++c) {
-+                                const auto value = std::uint8_t((unsigned(rgb[c]) * opacity + unsigned(pixel[c]) * inv + 127) / 255);
++                                const auto value = std::uint8_t((unsigned(rgb[c]) * opacity + unsigned(pixel[c]) * inv + 127u) / 255u);
 +                                pixel[c] = brighten ? std::max(pixel[c], value) : value;
 +                            }
 +                        }
@@ -10405,6 +10470,61 @@ index 7036af4..6bc997d 100644
 +                        }
 +                    }
 +                    auto* dst_row = framebuffer.data() + std::size_t(dst_y + gy) * fbW * 4;
++                    if (fast_up) {
++                        auto* pixel = dst_row + std::size_t(dst_x + x_begin) * 4;
++                        for (int i = 0; i < active_out_w; ++i, pixel += 4) {
++                            const auto sp = x_spans[std::size_t(i)];
++                            if (single_y) {
++                                if (!sp.w1 && sp.w0 == 100u) {
++                                    const auto index = single_row[sp.sx0];
++                                    if (!index) continue;
++                                    auto c = pal_entries[index];
++                                    c.a = 255;
++                                    write_pixel(pixel, c, 255, false);
++                                    continue;
++                                }
++                                unsigned ink = 0, red = 0, green = 0, blue = 0;
++                                if (const auto idx0 = single_row[sp.sx0]) {
++                                    const auto c = pal_entries[idx0];
++                                    ink = sp.w0; red = unsigned(c.r) * sp.w0; green = unsigned(c.g) * sp.w0; blue = unsigned(c.b) * sp.w0;
++                                }
++                                if (sp.w1) {
++                                    if (const auto idx1 = single_row[sp.sx0 + 1u]) {
++                                        const auto c = pal_entries[idx1];
++                                        ink += sp.w1; red += unsigned(c.r) * sp.w1; green += unsigned(c.g) * sp.w1; blue += unsigned(c.b) * sp.w1;
++                                    }
++                                }
++                                if (!ink) continue;
++                                const palette::Rgba colour{
++                                    std::uint8_t((red + ink / 2) / ink),
++                                    std::uint8_t((green + ink / 2) / ink),
++                                    std::uint8_t((blue + ink / 2) / ink),
++                                    255
++                                };
++                                write_pixel(pixel, colour, (ink * 25500u + 5000u) / 10000u, true);
++                            } else {
++                                unsigned ink = col_ink[sp.sx0] * sp.w0;
++                                unsigned red = col_r[sp.sx0] * sp.w0;
++                                unsigned green = col_g[sp.sx0] * sp.w0;
++                                unsigned blue = col_b[sp.sx0] * sp.w0;
++                                if (sp.w1 && col_ink[sp.sx0 + 1u]) {
++                                    ink += col_ink[sp.sx0 + 1u] * sp.w1;
++                                    red += col_r[sp.sx0 + 1u] * sp.w1;
++                                    green += col_g[sp.sx0 + 1u] * sp.w1;
++                                    blue += col_b[sp.sx0 + 1u] * sp.w1;
++                                }
++                                if (!ink) continue;
++                                const palette::Rgba colour{
++                                    std::uint8_t((red + ink / 2) / ink),
++                                    std::uint8_t((green + ink / 2) / ink),
++                                    std::uint8_t((blue + ink / 2) / ink),
++                                    255
++                                };
++                                write_pixel(pixel, colour, (ink * 255u + 5000u) / 10000u, true);
++                            }
++                        }
++                        continue;
++                    }
 +                    unsigned sx_start = unsigned(x_begin) * 100 / p;
 +                    for (int gx = x_begin; gx < x_end; ++gx) {
 +                        const unsigned x0 = unsigned(gx) * 100, x1 = x0 + 100;
@@ -10503,11 +10623,25 @@ index 7036af4..6bc997d 100644
              }
          }
      }
-@@ -158,9 +477,25 @@ private:
+@@ -152,15 +586,38 @@ private:
+             glyph.frame  = std::uint16_t(std::uint8_t(bytes[offset + 8])
+                                     | (std::uint8_t(bytes[offset + 9]) << 8));
+             // p + 10..13: unknown3
+-            glyphs_.emplace(glyph.code, glyph);
++            const auto [it, inserted] = glyphs_.emplace(glyph.code, glyph);
++            if (inserted && glyph.code < 256) {
++                fast_glyphs_[glyph.code] = glyph;
++                has_fast_glyph_[glyph.code] = 1;
++            }
+             if (glyph.height > line_height_) line_height_ = glyph.height;
+             offset += kRec;
          }
      }
  
-+    mutable std::unordered_map<std::uint16_t,std::array<int,4>> ink_;
++    mutable std::array<std::array<int,4>,256> fast_ink_{};
++    mutable std::array<std::uint8_t,256> has_fast_ink_{};
++    std::array<Glyph,256> fast_glyphs_{};
++    std::array<std::uint8_t,256> has_fast_glyph_{};
      std::unordered_map<std::uint16_t, Glyph> glyphs_;
      dc6::Sprite sheet_;
      int         line_height_ = 0;
