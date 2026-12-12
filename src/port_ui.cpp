@@ -31,7 +31,7 @@ constexpr int option_count=16;
 }
 void PortUI::input(const pad::Sample& sample,std::span<const SDL_Keycode> keys,float seconds) {
     changed=false;quit=false;return_menu=false;
-    if(closing){if(SDL_GetTicks()-fade_start>=100){open=false;quit=close_quit;return_menu=close_return;}previous=sample.held;return;}
+    if(closing){if(SDL_GetTicks()-fade_start>=100){open=false;std::vector<std::uint8_t>{}.swap(backdrop);quit=close_quit;return_menu=close_return;}previous=sample.held;return;}
     auto pressed=[&](pad::Button b){return sample[b]&&!previous[std::size_t(b)];};
     auto key=[&](SDL_Keycode k){return std::ranges::find(keys,k)!=keys.end();};
     const pad::Button dirs[]{pad::Button::DpadUp,pad::Button::DpadDown,pad::Button::DpadLeft,pad::Button::DpadRight};

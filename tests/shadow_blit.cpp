@@ -38,7 +38,35 @@ int main(int argc,char**argv)try{
   }
   if(ordered!=reversed)throw std::runtime_error("whole-unit shadow ordering changed pixels");
  }
- std::printf("PASS: %d shadow cases plus 32 whole-unit ordering cases, overlapping parts, clipping, odd heights and alpha\n",cases);
+ // WorldOcclusion clipping: visible region matches reference bit-for-bit,
+ // while pixels outside clip_left/right/top/bottom or inside the HUD box remain untouched.
+ {
+  const int sw=127,sh=103,w=33,h=47;
+  std::vector<std::uint8_t> src(w*h),initial(sw*sh*4),ref_out,occ_out,ref_mask(sw*sh,5),occ_mask;
+  for(std::size_t i=0;i<src.size();++i)src[i]=(i%5)?std::uint8_t(i%255+1):0;
+  for(std::size_t i=0;i<initial.size();++i)initial[i]=std::uint8_t(i*29+13);
+  ref_out=initial;occ_out=initial;occ_mask=ref_mask;
+  reference(ref_out,sw,sh,src,w,h,-10,-20,60,70,ref_mask,9);
+  d2mini::WorldOcclusion occ;
+  occ.clip_left=15;occ.clip_right=110;occ.clip_top=12;occ.clip_bottom=92;
+  occ.left=45;occ.right=80;occ.top=50;occ.bottom=92;
+  {
+   d2mini::WorldOcclusionScope scope(occ);
+   d2mini::blit_shadow(occ_out,sw,sh,src,w,h,-10,-20,60,70,occ_mask,9);
+  }
+  for(int y=0;y<sh;++y)for(int x=0;x<sw;++x){
+   const bool occluded=x<occ.clip_left||x>=occ.clip_right||y<occ.clip_top||y>=occ.clip_bottom||(x>=occ.left&&x<occ.right&&y>=occ.top&&y<occ.bottom);
+   const auto idx=std::size_t(y)*sw+std::size_t(x);
+   if(occluded){
+    if(occ_mask[idx]!=5||std::memcmp(&occ_out[idx*4],&initial[idx*4],4)!=0)
+     throw std::runtime_error("occluded shadow pixel was modified");
+   }else{
+    if(occ_mask[idx]!=ref_mask[idx]||std::memcmp(&occ_out[idx*4],&ref_out[idx*4],4)!=0)
+     throw std::runtime_error("visible shadow pixel diverged under WorldOcclusion");
+   }
+  }
+ }
+ std::printf("PASS: %d shadow cases plus 32 whole-unit ordering cases, WorldOcclusion clipping, overlapping parts, clipping, odd heights and alpha\n",cases);
  if(argc>1&&!quick){
   std::vector<std::uint8_t> src(73*91);for(std::size_t i=0;i<src.size();++i)src[i]=i%3?std::uint8_t(i%255+1):0;
   std::uint64_t sums[2]{};double ms[2]{};
