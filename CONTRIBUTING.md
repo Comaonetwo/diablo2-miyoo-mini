@@ -1,19 +1,20 @@
 # Contributing
 
-Miyoo Mini and Mini Plus playtesting, bug reports, small fixes, tests and documentation are welcome. The current gameplay scope is single-player Acts I–IV.
+Miyoo Mini and Mini Plus playtesting, bug reports, small fixes, tests and documentation are welcome. Our first priority is gameplay accuracy in single-player Acts I–V, including experimental Act V.
 
 ## Coordinate before starting
 
 Check GitHub Issues for an existing report or a linked pull request. Comment on the issue with the scope you intend to take before starting a substantial change. Maintainers can mark it as in progress or point you to work already under way. Link your PR to the issue and update the issue if you hand the work back. This also applies when a coding agent does the work.
 
-## First task for a coding agent
+## Choosing work as a contributor or coding agent
 
-Use the [open contribution task](https://github.com/Comaonetwo/diablo2-miyoo-mini/issues/1) as your brief. Pick one opportunity in single-player Acts I–IV and work it through to a focused PR:
+Follow the [roadmap](https://github.com/Comaonetwo/diablo2-miyoo-mini/issues/1). Choose one [gameplay scenario across Acts I–V](https://github.com/Comaonetwo/diablo2-miyoo-mini/issues/81) or an [Act V campaign check](https://github.com/Comaonetwo/diablo2-miyoo-mini/issues/83). Prioritize blocked progress, lost rewards and incorrect damage dealt or received. Skills, NPC behavior, locations, interactive objects, item effects, animations, sounds and HUD indicators all need coverage.
 
-- **Performance.** Look for a costly code path or a reproducible slowdown in any act. Measure a baseline, implement a fix and compare the same scene and settings. Preserve gameplay behavior and visual output. For caching changes, report the memory cost. Label desktop and device results separately.
-- **Gameplay.** Find a reproducible bug through testing or code review. Establish the expected behavior from game data or another reliable reference, then fix the cause and run a focused regression check. Describe the trigger and what now works.
+1. Reproduce the behavior from normal player inputs. Record the route, class, difficulty and relevant setup. Verify the expected result against classic LoD data or a reliable reference.
+2. Fix the cause and repeat the same scenario. For a shared mechanic, check a second affected case and a working case. For combat, compare actual life changes with expected damage and timing.
+3. Open a focused PR with the evidence, changes and checks. Desktop and ARM tests can establish a fix. Identify remaining physical Miyoo checks separately. If a scenario passes, move to another gap.
 
-Start from current main in a fork and check existing issues and PRs. Coordinate larger changes before implementing them. A local reproduction, check or benchmark can support a PR while physical device testing is pending. State what you tested and what still needs a device.
+Crashes and progress loss remain urgent. Further performance tuning is secondary. For [frame drops](https://github.com/Comaonetwo/diablo2-miyoo-mini/issues/82) or [memory pressure](https://github.com/Comaonetwo/diablo2-miyoo-mini/issues/98), compare matching runs and report frame times, memory cost and visual impact.
 
 ## Build and check
 

@@ -104,4 +104,4 @@ Based on the pinned `psi29a/d2decomped` engine with substantial handheld/gamepla
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for playtesting, reporting bugs and submitting fixes.
+Our priority is testing and fixing gameplay across Acts I–V. Pick a [gameplay check](https://github.com/Comaonetwo/diablo2-miyoo-mini/issues/81) or an [Act V scenario](https://github.com/Comaonetwo/diablo2-miyoo-mini/issues/83). See [CONTRIBUTING.md](CONTRIBUTING.md) for testing and submitting fixes.
