@@ -12583,7 +12583,7 @@ index 764be6a..5500721 100644
              return std::string("write failed: ") + error.what();
          }
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..25adbe1 100644
+index ae9b2af..dd7501d 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -13999,6 +13999,15 @@ index ae9b2af..25adbe1 100644
          const auto save_class = std::size_t(std::max(character.character_class, 0));
          auto exp = d2d::rules::kill_exp(monster.stats.exp, int(character.stats.get(d2d::d2s::kLevel)), monster.stats.level);
          exp += exp * int(psum[d2d::d2s::kAddExperience]) / 100;                   // item_addexperience (the experience shrine)
+@@ -1551,7 +2001,7 @@ auto Fight::killed(std::size_t monster_index, std::uint32_t now_ms, bool credit)
+             // Sounds.txt 7, cursor_level_up, not placed (FUN_004cb9c0).
+             cues.cue(d2d::rules::sound_ids::kCursorLevelUp, now_ms, player.x, player.y);
+         }
+-        loot.drop(monster, spawning.game, now_ms);
++        loot.drop(monster, spawning.game, now_ms, damage_actor == 1);
+         kills.push_back({ monster.type, monster.unit.x, monster.unit.y, monster.stats.level, monster.super, monster.id });
+     }
+ 
 @@ -1579,6 +2029,11 @@ auto Fight::merc_fighter() const -> d2d::rules::Fighter {
          //   0x167; no other merc can hold one).
          const auto gear = merc_gear();
@@ -18498,18 +18507,70 @@ index 38562ab..fb2755e 100644
          if (info->second.req_dex && dex > 0) requirement(string_id(game_data, 3459) + space + std::to_string(dex), !wearer || (wearer->dex > 0 && wearer->dex >= dex));
          if (info->second.req_str && strength > 0) requirement(string_id(game_data, 3458) + space + std::to_string(strength), !wearer || (wearer->str > 0 && wearer->str >= strength));
 diff --git a/components/game/loot.hpp b/components/game/loot.hpp
-index f99e183..33b04a6 100644
+index f99e183..ed45765 100644
 --- a/components/game/loot.hpp
 +++ b/components/game/loot.hpp
-@@ -74,6 +74,7 @@ struct Loot {
+@@ -31,6 +31,29 @@
+ 
+ namespace d2d::game {
+ 
++// Magic Find (stat 80) and Gold Find (stat 79) from one set of gear.
++inline std::pair<int, int> gear_find(const GameData& game_data, const std::vector<d2d::d2s::Item>& items) {
++    int magic_find = 0, gold_find = 0;
++    for (const auto& prop : gear_props(game_data, items)) {
++        if (prop.stat == d2d::d2s::kMagicFind) magic_find += prop.value;
++        if (prop.stat == d2d::d2s::kGoldFind) gold_find += prop.value;
++    }
++    return { magic_find, gold_find };
++}
++
++// A kill's find: the player's gear, plus the mercenary's on a mercenary kill
++// (damage_actor == 1, LoD 1.14d: merc gear counts only then).
++inline std::pair<int, int> kill_find(const GameData& game_data, const std::vector<d2d::d2s::Item>& items,
++                                     const std::vector<d2d::d2s::Item>& merc_items, bool merc_kill) {
++    auto find = gear_find(game_data, items);
++    if (merc_kill) {
++        const auto merc_find = gear_find(game_data, merc_items);
++        find.first += merc_find.first;
++        find.second += merc_find.second;
++    }
++    return find;
++}
++
+ struct Loot {
+     const GameData* game_data;
+     const Level* const& level;             // Town's: where drops land
+@@ -73,7 +96,8 @@ struct Loot {
+     // draws on it between the death and FUN_0055a6d0; Find Item rolls on
      // from where the kill left it). Magic and better come unidentified;
      // each lands where drop_at finds room.
-     void drop(Monster& monster, d2d::rules::Rng& game_seed, std::uint32_t now_ms) {
+-    void drop(Monster& monster, d2d::rules::Rng& game_seed, std::uint32_t now_ms) {
++    void drop(Monster& monster, d2d::rules::Rng& game_seed, std::uint32_t now_ms, bool merc_kill = false) {
 +        if (monster.no_drop) return;
          const int diff = character.header.active_difficulty();
          // Champions drop from TreasureClass2, uniques from 3, superuniques
          // from their SuperUniques TC (for the difficulty).
-@@ -146,13 +147,14 @@ struct Loot {
+@@ -91,14 +115,11 @@ struct Loot {
+         const bool quest_open = type_info.tc_quest_id && !quest_tc.empty() && !header.quest_flag(diff, type_info.tc_quest_id, 15)
+                                 && !header.quest_flag(diff, type_info.tc_quest_id, 1) && !header.quest_flag(diff, type_info.tc_quest_id, type_info.tc_quest_cp);
+         const auto rolled = d2d::rules::tc_upgrade(game_data->rules, quest_open ? quest_tc : treasure_class, diff > 0 && !type_info.tc_fixed ? monster.stats.level : 0);
+-        // The killer's magic find (stat 80) and gold find (79) from its gear.
+-        // ponytail: one player; the player's kills only (no minion's owner,
+-        // FUN_0058f0d0), gear only (no skill / state find).
+-        int magic_find = 0, gold_find = 0;
+-        for (const auto& prop : gear_props(*game_data, character.items)) {
+-            if (prop.stat == d2d::d2s::kMagicFind) magic_find += prop.value;
+-            if (prop.stat == d2d::d2s::kGoldFind) gold_find += prop.value;
+-        }
++        // The killer's magic find (stat 80) and gold find (79) from its gear:
++        // the player's, plus the mercenary's on a mercenary kill. ponytail:
++        // one player (no minion's owner, FUN_0058f0d0), gear only (no skill
++        // / state find).
++        auto [magic_find, gold_find] = kill_find(*game_data, character.items, character.merc_items, merc_kill);
+         if (now_ms < blessed_until) magic_find += blessed_find;   // the wisps' dance (Fight::wisp_blessing)
+         constexpr int kMost = 6;
+         std::vector<d2d::rules::Drop> drops;
+@@ -146,13 +167,14 @@ struct Loot {
      [[nodiscard]] std::pair<float, float> drop_at(float x, float y, const Level* onto = nullptr) const {
          const Level* where = onto ? onto : level;
          const int width = where->ds1.width() * 5, height = where->ds1.height() * 5;
@@ -18526,7 +18587,7 @@ index f99e183..33b04a6 100644
              if (any_lying)
                  for (const auto& lying : lying_items)
                      if (int(std::floor(lying.x * 5)) == at_x && int(std::floor(lying.y * 5)) == at_y) flags |= 0x200;
-@@ -204,7 +206,8 @@ struct Loot {
+@@ -204,7 +226,8 @@ struct Loot {
          } else {
              const auto& lay = game_data->inv_layout[std::size_t(std::max(character.character_class, 0))];
              const int boxes = game_data->belts[std::size_t(belt_index(*game_data, character.items))].boxes;
