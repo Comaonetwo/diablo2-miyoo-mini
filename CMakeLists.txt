@@ -374,6 +374,10 @@ target_include_directories(d2-loot-labels-test PRIVATE src)
 target_compile_options(d2-loot-labels-test PRIVATE -UNDEBUG)
 add_test(NAME combat-loot-labels COMMAND d2-loot-labels-test)
 
+add_executable(d2-merc-mf-gf-test tests/merc_mf_gf.cpp src/disc_stream.cpp)
+target_link_libraries(d2-merc-mf-gf-test PRIVATE game)
+add_game_data_test(merc-mf-gf d2-merc-mf-gf-test)
+
 add_executable(d2-combat-feedback-test tests/combat_feedback.cpp src/disc_stream.cpp)
 target_include_directories(d2-combat-feedback-test PRIVATE src)
 target_link_libraries(d2-combat-feedback-test PRIVATE game dcc)
