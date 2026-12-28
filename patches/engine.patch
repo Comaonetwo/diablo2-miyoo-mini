@@ -8092,10 +8092,10 @@ index ef146ca..afe7ef6 100644
  // Saves are user-supplied files: validate before trusting any field.
  inline Header parse_header(std::span<const std::byte> bytes) {
 diff --git a/components/d2s/d2s_items.hpp b/components/d2s/d2s_items.hpp
-index 8675e94..303d822 100644
+index 8675e94..25b71c0 100644
 --- a/components/d2s/d2s_items.hpp
 +++ b/components/d2s/d2s_items.hpp
-@@ -173,9 +173,10 @@ enum StatId { kStr = 0, kEne = 1, kDex = 2, kVit = 3, kStatPts = 4, kSkillPts =
+@@ -173,9 +173,11 @@ enum StatId { kStr = 0, kEne = 1, kDex = 2, kVit = 3, kStatPts = 4, kSkillPts =
                kKnockback = 81, kAddExperience = 85, kReducedPrices = 87, kLightRadius = 89,
                kRequirementPercent = 91, kLevelRequirement = 92,   // item_req_percent, item_levelreq
                kFasterAttackRate = 93, kFasterMoveVelocity = 96, kFasterGetHitRate = 99, kFasterBlockRate = 102,
@@ -8104,10 +8104,11 @@ index 8675e94..303d822 100644
                kSingleSkill = 107,                   // item_singleskill: +n to one skill (param)
                kPoisonLengthReduction = 110,         // item_poisonlengthresist
 +              kIgnoreTargetAc = 115,                // item_ignoretargetac
++              kFractionalTargetAc = 116,            // item_fractionaltargetac: -% Target Defense
                kNormalDamage = 111, kHalfFreezeDuration = 118, kToHitPercent = 119,
                kAllSkills = 127, kAttackerTakesLightningDamage = 128, kThornsPercent = 131,
                kBoneArmor = 132,
-@@ -192,7 +193,7 @@ enum StatId { kStr = 0, kEne = 1, kDex = 2, kVit = 3, kStatPts = 4, kSkillPts =
+@@ -192,7 +194,7 @@ enum StatId { kStr = 0, kEne = 1, kDex = 2, kVit = 3, kStatPts = 4, kSkillPts =
                kPassiveFirePierce = 333, kPassiveLightningPierce = 334, kPassiveColdPierce = 335, kPassivePoisonPierce = 336,
                kPassiveCriticalStrike = 337, kPassiveDodge = 338, kPassiveAvoid = 339, kPassiveEvade = 340,
                kPassiveMasteryMeleeToHit = 342, kPassiveMasteryMeleeDamage = 343, kPassiveMasteryMeleeCritical = 344,
@@ -8116,7 +8117,7 @@ index 8675e94..303d822 100644
                kQuestItemDifficulty = 356, kPassiveMagicMastery = 357 };
  
  namespace detail {
-@@ -210,9 +211,17 @@ struct Bits {
+@@ -210,9 +212,17 @@ struct Bits {
  };
  
  inline void props(Bits& bits, const ItemTables& item_tables, std::vector<ItemProp>& out) {
@@ -12586,7 +12587,7 @@ index 764be6a..5500721 100644
              return std::string("write failed: ") + error.what();
          }
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..2ccda53 100644
+index ae9b2af..cc50f6b 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -14565,7 +14566,7 @@ index ae9b2af..2ccda53 100644
          } else if (missile.info->to_hit) {
 -            blow.hit = int(rng(100)) < d2d::rules::hit_chance(fighter.attack_rating, target.armor_class, clvl, target.level);
 +            blow.hit = int(rng(100)) < d2d::rules::hit_chance(fighter.attack_rating,
-+                fighter.ignore_target_ac && !target.boss && !target.player_like ? 0 : target.armor_class, clvl, target.level);
++                d2d::rules::effective_defense(fighter, target), clvl, target.level);
 +        }
 +        const bool breath = skill->srvdofunc==ServerDoFunction::kBreath || info.name=="inferno sentry 1";
 +        if (blow.hit) blow = d2d::rules::missile_blow(damage, target, pierce(), rng, blow,
@@ -21784,7 +21785,7 @@ index 24fe663..e4da48a 100644
  
  }  // namespace d2d::mpq
 diff --git a/components/rules/combat.hpp b/components/rules/combat.hpp
-index 8843530..d06a35a 100644
+index 8843530..fb7b1ac 100644
 --- a/components/rules/combat.hpp
 +++ b/components/rules/combat.hpp
 @@ -39,6 +39,7 @@ using StatSum = std::array<std::int64_t, 512>;
@@ -21795,7 +21796,7 @@ index 8843530..d06a35a 100644
      int min = 1, max = 2, attack_rating = 1;                   // physical damage, attack rating (as the panel shows them)
      // Before their percentages, so a skill's % joins the same sum as in
      // game.exe: the weapon damage in 256ths and its % (FUN_0057b420), the
-@@ -50,17 +51,21 @@ struct Fighter {
+@@ -50,17 +51,22 @@ struct Fighter {
      int kick_lo = 0, kick_hi = 0, kick_pct = 0;
      int smite_lo = 0, smite_hi = 0, smite_pct = 0;  // the shield's (Smite, FUN_005ce9f0 -> FUN_0057b420 on the shield)
      std::array<std::pair<int, int>, 5> elem{};      // added damage (poison: its total over poison_len)
@@ -21807,6 +21808,7 @@ index 8843530..d06a35a 100644
      int weapon_block = 0;                           // stat 348, two claws only (FUN_0057dca0)
      bool knockback = false;
 +    bool ignore_target_ac = false;                  // stat 115, weapon only (weapon_sum)
++    int minus_target_def = 0;                       // stat 116, weapon only (weapon_sum), %
      int life_steal = 0, mana_steal = 0;             // %
      int ias = 0, wsm = 0, frw = 0, fhr = 0, fbr = 0, fcr = 0;
      int defense = 0, block = 0;                     // block %, standing still
@@ -21818,7 +21820,7 @@ index 8843530..d06a35a 100644
      std::array<int, 4> res{};                       // fire, lightning, cold, poison, %
      int plr = 0;                                    // poison length reduced, % (stat 110 + the difficulty's penalty, at most 75)
      bool half_freeze = false, cannot_freeze = false; // stats 118 / 153
-@@ -69,6 +74,20 @@ struct Fighter {
+@@ -69,6 +75,20 @@ struct Fighter {
      int life_regen = 0, mana_regen = 0;             // hpregen; manarecoverybonus %
  };
  
@@ -21839,7 +21841,7 @@ index 8843530..d06a35a 100644
  // Builds the Fighter from the worn weapon / shield, the summed item stats
  // (`sum`: everything worn and carried; `weapon_sum`: the weapon and what's
  // socketed in it), the character's stats and class; defense and
-@@ -93,20 +112,28 @@ struct Fighter {
+@@ -93,20 +113,28 @@ struct Fighter {
  //   masteries (FUN_00645830), in `sum` only when the weapon is their
  //     passiveitype (the caller checks): 342 to-hit joins 119, 343 damage
  //     joins 25, 344 crit rolls first; 348 weapon block (two claws).
@@ -21871,7 +21873,7 @@ index 8843530..d06a35a 100644
      low = std::max<std::int64_t>(low, 1) << 8;
      high = std::max<std::int64_t>(high << 8, low + 256);
      const std::int64_t pct = std::max<std::int64_t>(stat(kDamagePercent) + stat(kPassiveMasteryMeleeDamage) + (weapon_base ? str * weapon_base->str_bonus / 100 + dex * weapon_base->dex_bonus / 100 : 0), -90);
-@@ -129,18 +156,23 @@ inline Fighter make_fighter(const Tables& tables, const d2d::d2s::Item* weapon,
+@@ -129,18 +157,24 @@ inline Fighter make_fighter(const Tables& tables, const d2d::d2s::Item* weapon,
          fighter.smite_pct = int(std::max<std::int64_t>(str * found->second.str_bonus / 100 + dex * found->second.dex_bonus / 100 + stat(kDamagePercent), -90)
                            + stat(kMaxDamagePercent) - weapon_stat(kMaxDamagePercent));
      }
@@ -21895,10 +21897,11 @@ index 8843530..d06a35a 100644
 +    fighter.stun_len = std::max(int(stat(66)), 0);
      fighter.knockback = stat(kKnockback) > 0;
 +    fighter.ignore_target_ac = weapon_stat(kIgnoreTargetAc) > 0;
++    fighter.minus_target_def = int(weapon_stat(kFractionalTargetAc));
      fighter.life_steal = int(stat(kLifeDrainMinDamage)); fighter.mana_steal = int(stat(kManaDrainMinDamage));
      fighter.ias = int(stat(kFasterAttackRate)); fighter.wsm = weapon_base ? weapon_base->speed : 0; fighter.frw = int(stat(kFasterMoveVelocity)); fighter.fhr = int(stat(kFasterGetHitRate)); fighter.fbr = int(stat(kFasterBlockRate)); fighter.fcr = int(stat(kFasterCastRate));
      fighter.defense = defense;
-@@ -148,6 +180,9 @@ inline Fighter make_fighter(const Tables& tables, const d2d::d2s::Item* weapon,
+@@ -148,6 +182,9 @@ inline Fighter make_fighter(const Tables& tables, const d2d::d2s::Item* weapon,
      fighter.dodge = int(stat(kPassiveDodge)); fighter.avoid = int(stat(kPassiveAvoid)); fighter.evade = int(stat(kPassiveEvade));
      fighter.dr_pct = int(std::min<std::int64_t>(stat(kDamageResist), 50)); fighter.dr_flat = int(stat(kNormalDamageReduction)); fighter.mdr = int(stat(kMagicDamageReduction));
      fighter.res = res;
@@ -21908,7 +21911,7 @@ index 8843530..d06a35a 100644
      fighter.thorns = int(stat(kAttackerTakesDamage)); fighter.thorns_light = int(stat(kAttackerTakesLightningDamage)); fighter.thorns_pct = int(stat(kThornsPercent));
      fighter.life_regen = int(stat(kHitPointRegeneration)); fighter.mana_regen = int(stat(kManaRecoveryBonus));
      return fighter;
-@@ -200,6 +235,7 @@ struct Target {
+@@ -200,6 +237,7 @@ struct Target {
      int hit_points = 1, max_hp = 1, armor_class = 0, level = 1, block = 0;
      std::array<int, 6> res{};
      int drain = 100;
@@ -21916,7 +21919,7 @@ index 8843530..d06a35a 100644
  };
  // What one player hit does: the instant damage (physical after resistance,
  // fire / lightning / cold / magic, crushing blow), leeched life and mana,
-@@ -208,7 +244,7 @@ struct Blow {
+@@ -208,7 +246,7 @@ struct Blow {
      bool hit = false, blocked = false, crushing = false, deadly = false, bleed = false, knockback = false;
      int damage = 0, life = 0, mana = 0, poison = 0, poison_ticks = 0, chill_ticks = 0;
      int phys = 0;                        // the physical rolled, before resistance (Dragon Tail's fire is a share of it)
@@ -21925,7 +21928,7 @@ index 8843530..d06a35a 100644
  };
  inline int resisted(int dmg, int res) { return res >= 100 ? 0 : dmg * (100 - res) / 100; }
  
-@@ -229,7 +265,7 @@ struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi =
+@@ -229,7 +267,7 @@ struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi =
  // ponytail: pierce against immunity is the published rule; its code in
  // game.exe isn't traced.
  inline Blow missile_blow(const MissileDamage& damage, const Target& target, const std::array<int, 4>& pierce, Rng& rng,
@@ -21934,7 +21937,7 @@ index 8843530..d06a35a 100644
      if (damage.phys_hi > 0) {
          const int physical = rng.range(damage.phys_lo, damage.phys_hi) >> 8;
          blow.phys += physical;
-@@ -246,9 +282,17 @@ inline Blow missile_blow(const MissileDamage& damage, const Target& target, cons
+@@ -246,9 +284,17 @@ inline Blow missile_blow(const MissileDamage& damage, const Target& target, cons
          blow.poison_ticks = std::max(blow.poison_ticks, std::max(damage.elen, 1));
          return blow;
      }
@@ -21954,7 +21957,7 @@ index 8843530..d06a35a 100644
      return blow;
  }
  
-@@ -269,22 +313,22 @@ struct Swing {
+@@ -269,22 +315,22 @@ struct Swing {
      int fire_pct = 0, cold_pct = 0, ltng_pct = 0, cold_len = 0;
      // Smite (FUN_005ce9f0): the shield's damage, sure to hit, and the record
      // marked built (flags 2), so FUN_0057dbf0 skips FUN_0057b7d0: no crit,
@@ -21990,11 +21993,23 @@ index 8843530..d06a35a 100644
      std::int64_t low, high;                                  // 256ths
      if (swing.smite) {
          const std::int64_t smite_pct = std::max<std::int64_t>(fighter.smite_pct + swing.ed_pct, -90);
-@@ -299,6 +343,24 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -299,6 +345,35 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
          low = fighter.phys_lo + fighter.phys_lo * physical_pct / 100;
          high = fighter.phys_hi + fighter.phys_hi * physical_pct / 100;
      }
 +    return std::pair{low,high};
++}
++
++// Effective defense for hit chance: Ignore Target's Defense (stat 115) zeroes
++// it against non-boss, non-player-like targets first; -% Target Defense
++// (stat 116) then reduces it by clamp(minus_target_def, 0, 100) %, halved
++// against bosses and player-like targets, floored at 0.
++inline int effective_defense(const Fighter& fighter, const Target& target) {
++    if (fighter.ignore_target_ac && !target.boss && !target.player_like) return 0;
++    const int pct = std::clamp(fighter.minus_target_def, 0, 100);
++    if (pct == 0) return target.armor_class;
++    const int eff_pct = target.boss || target.player_like ? pct / 2 : pct;
++    return int(std::max<std::int64_t>(std::int64_t(target.armor_class) * (100 - eff_pct) / 100, 0));
 +}
 +
 +// The player's melee hit on `t` (hit chance, then the monster's block):
@@ -22005,9 +22020,8 @@ index 8843530..d06a35a 100644
 +inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl, Rng& rng, const Swing& swing = {}) {
 +    Blow blow;
 +    const int attack_rating = std::max(int(std::int64_t(fighter.ar_base) * (100 + fighter.ar_pct + swing.ar_pct) / 100), 1);
-+    // Ignore Target's Defense (stat 115, FUN_0057d9b0): defense is 0 against
-+    // non-boss, non-player-like targets; bosses / players / mercs unaffected.
-+    const int defense = fighter.ignore_target_ac && !target.boss && !target.player_like ? 0 : target.armor_class;
++    // Defense after stats 115 / 116 (see effective_defense).
++    const int defense = effective_defense(fighter, target);
 +    if (!swing.smite && rng(100) >= hit_chance(attack_rating, defense, clvl, target.level)) return blow;
 +    if (target.block > 0 && rng(100) < target.block) { blow.blocked = true; return blow; }
 +    blow.hit = true;
@@ -22015,7 +22029,7 @@ index 8843530..d06a35a 100644
      std::int64_t damage = high > low ? low + rng(int(high - low)) : low;
      const int rolled = int(damage >> 8);                       // before crit: what Vengeance's elements are a share of
      // The mastery crit, critical strike and deadly strike are separate
-@@ -316,13 +378,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -316,13 +391,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
      // it a tick (record [10], 256ths).
      const std::int64_t conv = swing.conv_type >= 0 && swing.conv_type < 5 ? damage * std::clamp(swing.conv_pct, 0, 100) / 100 : 0;
      damage -= conv;
@@ -22037,7 +22051,7 @@ index 8843530..d06a35a 100644
          return blow;
      }
      blow.life = phys * fighter.life_steal * target.drain / 10000;
-@@ -346,11 +413,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -346,11 +426,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
      }
      if (conv > 0 && swing.conv_type == 2 && resisted(int(conv >> 8), target.res[4]) > 0)
          blow.chill_ticks = std::max(blow.chill_ticks, resisted(std::max(fighter.elem[2].second > 0 ? fighter.cold_len : 0, 50), target.res[4]));
@@ -22058,7 +22072,7 @@ index 8843530..d06a35a 100644
      blow.damage = phys + elem + crushing_blow;
      return blow;
  }
-@@ -363,9 +437,10 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -363,9 +450,10 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
  // and mode not 2: walking keeps it whole), Weapon Block standing (two claws:
  // weapon class HT2), then evade
  // while moving, else dodge a swing / avoid a missile; then physical damage
@@ -22072,7 +22086,7 @@ index 8843530..d06a35a 100644
  // FUN_0057b7d0), see chill_length. Poison (stats 57/58 = El min/max x 10,
  // 59 = Dur x 2, FUN_005a502b) is life per tick in 256ths less poison
  // resist, for its ticks less poison length reduction (the resist table at
-@@ -381,43 +456,74 @@ inline int chill_length(const Fighter& defender, int len) {
+@@ -381,43 +469,74 @@ inline int chill_length(const Fighter& defender, int len) {
  }
  // `physical` / `elemental` (fire, lightning, cold): the parts of `damage`
  // Bone Armor (22) and Cyclone Armor (25) absorb.
