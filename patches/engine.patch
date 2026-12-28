@@ -19069,7 +19069,7 @@ index 0000000..bf04180
 +}
 +}
 diff --git a/components/game/world.cpp b/components/game/world.cpp
-index 1600791..a0e74ee 100644
+index 1600791..8fb5e4d 100644
 --- a/components/game/world.cpp
 +++ b/components/game/world.cpp
 @@ -1,12 +1,15 @@
@@ -19793,7 +19793,7 @@ index 1600791..a0e74ee 100644
 +    const int diff=character.header.active_difficulty(),final_quest=character.expansion?40:26;
 +    if(!level||level->id!=1||portal[10].level||character.header.quest_flag(diff,4,10)||!character.header.quest_flag(diff,final_quest,0)){
 +        d2d::log::info("transmute: Cow Portal requires completed difficulty, Rogue Encampment and Cow King alive");return false;
-+    }
+     }
 +    const auto* cows=game_data->level(39);if(!cows||cows->ds1.width()==0)return false;
 +    const auto [x,y]=level->nearest_free(player.x+1,player.y+1);
 +    const auto [back_x,back_y]=cows->nearest_free(float(cows->ds1.width())/2,float(cows->ds1.height())/2);
@@ -20117,7 +20117,7 @@ index 1600791..a0e74ee 100644
 +            remaining = true;
 +        }
 +        prison.rescued = !remaining;
-     }
++    }
 +    if (std::ranges::all_of(barbarian_prisons, &BarbarianPrison::rescued)) {
 +        rules::quest::set(quests(), quest, 1);
 +        rules::quest::set(quests(), quest, 13);
@@ -20658,7 +20658,7 @@ index 1600791..a0e74ee 100644
          if (const auto* to_cursor = std::get_if<cmd::ToCursor>(&command)) {
              const auto found = std::ranges::find(character.items, to_cursor->item, &d2d::d2s::Item::id);
              if (!held && found != character.items.end()) d2d::rules::pick_up(character.items, held, std::size_t(found - character.items.begin()));
-@@ -2007,10 +2981,18 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2007,11 +2981,26 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
          if (const auto* to_grid = std::get_if<cmd::ToGrid>(&command)) {
              const auto* layout = to_grid->panel == d2d::d2s::item_panel::kInventory ? &game_data->inv_layout[std::size_t(cls)] : to_grid->panel == d2d::d2s::item_panel::kCube ? &game_data->cube_layout
                            : to_grid->panel == d2d::d2s::item_panel::kStash ? &game_data->stash_layout[character.expansion ? 1 : 0] : nullptr;
@@ -20670,14 +20670,23 @@ index 1600791..a0e74ee 100644
              return;
          }
          if (const auto* to_body = std::get_if<cmd::ToBody>(&command)) {
+-            if (held && to_body->slot >= d2d::d2s::body_location::kFirst && to_body->slot <= d2d::d2s::body_location::kLast) d2d::rules::equip(tables, character.items, held, to_body->slot, wearer(*game_data, cls, character.items, character.stats));
 +            if(held&&d2d::rules::socket_filler(tables,*held)){
 +                const auto target=std::ranges::find_if(character.items,[&](const auto& item){return item.location==d2d::d2s::item_location::kEquipped&&item.slot==to_body->slot;});
 +                if(target!=character.items.end())d2d::rules::insert_socket(tables,*target,held,&fight.spawning.game);return;
 +            }
-             if (held && to_body->slot >= d2d::d2s::body_location::kFirst && to_body->slot <= d2d::d2s::body_location::kLast) d2d::rules::equip(tables, character.items, held, to_body->slot, wearer(*game_data, cls, character.items, character.stats));
++            if (held && to_body->slot >= d2d::d2s::body_location::kFirst && to_body->slot <= d2d::d2s::body_location::kLast) {
++                int new_belt_boxes = -1;
++                if (to_body->slot == d2d::d2s::body_location::kBelt)
++                    if (const auto info = tables.item_info.find(held->code); info != tables.item_info.end()
++                        && info->second.belt >= 0 && info->second.belt < int(game_data->belts.size()))
++                        new_belt_boxes = game_data->belts[std::size_t(info->second.belt)].boxes;
++                d2d::rules::equip(tables, character.items, held, to_body->slot, wearer(*game_data, cls, character.items, character.stats), new_belt_boxes);
++            }
              return;
          }
-@@ -2025,7 +3007,7 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+         if (const auto* to_belt = std::get_if<cmd::ToBelt>(&command)) {
+@@ -2025,7 +3014,7 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
          }
          if (fight.pmode >= 0) return;
          const bool in_moor = !in_town(level);
@@ -20686,7 +20695,7 @@ index 1600791..a0e74ee 100644
              target_x = x; target_y = y;
              player.walking = true;
              interact_npc = -1;
-@@ -2034,13 +3016,13 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2034,13 +3023,13 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
              fight.attack_mon = pick_item = -1;
              take_warp = -1;                                                  // a click on a warp: go through it
              for (std::size_t i = 0; i < level->warps.size(); ++i)
@@ -20703,7 +20712,7 @@ index 1600791..a0e74ee 100644
              pick_item = pickup->item;
              return;
          }
-@@ -2048,22 +3030,25 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2048,22 +3037,25 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
              if (interact->npc <= -3000 && interact->npc > -3000 - int(corpses.size())) {   // one's corpse (-3000 - k)
                  const auto& body = corpses[std::size_t(-3000 - interact->npc)];
                  if (body.level != level) return;
@@ -20733,7 +20742,7 @@ index 1600791..a0e74ee 100644
              const bool menu = std::ranges::any_of(kNpcMenus, [&](const NpcMenu& menu_entry) { return menu_entry.hc_idx == npc.hc_idx; });
              const bool usable = is_door(npc.operate_fn) || npc.operate_fn == d2d::rules::operate_fn::kWell || npc.operate_fn == d2d::rules::operate_fn::kMoldyTome || (operable(npc.operate_fn) && !npc.preoperated && !operated.contains({ level, interact->npc }));
              const bool quest_object = npc.operate_fn == d2d::rules::operate_fn::kCairnStone || npc.operate_fn == d2d::rules::operate_fn::kGibbet || npc.operate_fn == d2d::rules::operate_fn::kInifussTree
-@@ -2073,11 +3058,21 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2073,11 +3065,21 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
              return;
          }
          const auto& use_skill = std::get<cmd::UseSkill>(command);
@@ -20756,7 +20765,7 @@ index 1600791..a0e74ee 100644
          } else if (skill && skill->srvdofunc == ServerDoFunction::kWhirlwind && monster_index < 0) {                      // Whirlwind to that point (FUN_005d8f50)
              fight.move_x = use_skill.x; fight.move_y = use_skill.y;
              fight.attack_mon = -1;
-@@ -2107,12 +3102,13 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2107,12 +3109,13 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
  // ponytail: the run stays a run while stamina lasts and walks at 0 each
  // frame, not at the next move as game.exe; the same since a walk at 0 never
  // regens.
@@ -20771,7 +20780,7 @@ index 1600791..a0e74ee 100644
          if (run && !town) {
              int armor_speed = 0;
              for (const auto& item : character.items)
-@@ -2160,14 +3156,14 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2160,14 +3163,14 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
          }
          std::erase_if(fires, [&](const Fire& fire) { return fire.gone && now_ms >= fire.gone; });
          if (level != wanted_near) { want_nearby(*game_data, *level); wanted_near = level; }
@@ -20788,7 +20797,7 @@ index 1600791..a0e74ee 100644
          }
          if (fight.boost.until && now_ms >= fight.boost.until) {     // the state runs out
              if (shrine_code(fight.boost.shrine) == 14) character.stats.values[d2d::d2s::kStamina] = character.stats.values[d2d::d2s::kMaxStamina];
-@@ -2185,16 +3181,28 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2185,16 +3188,28 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
              const int reset = npc.operate_fn == d2d::rules::operate_fn::kShrine && std::size_t(npc.shrine) < game_data->shrines.size() ? game_data->shrines[std::size_t(npc.shrine)].reset : 0;
              const bool back = reset > 0 && now_ms - when_ms >= d2d::rules::shrine_reset_frames(reset) * kTickMs;
              if (key.first == level && npc_index < npc_states.size()) {
@@ -20821,7 +20830,7 @@ index 1600791..a0e74ee 100644
          Crowd crowd;                           // who's in whose way this frame
          crowd.units.push_back(&player);
          if (merc) crowd.units.push_back(&merc->unit);
-@@ -2220,13 +3228,17 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2220,13 +3235,17 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
          if (!fight.dead()) {
          const bool busy = fight.pmode >= 0;
          for (const auto& command : cmds) if (!std::holds_alternative<cmd::Resurrect>(command)) apply(command, now_ms);
@@ -20840,7 +20849,7 @@ index 1600791..a0e74ee 100644
                  if (operable(npc.operate_fn) || npc.operate_fn == d2d::rules::operate_fn::kMoldyTome || npc.operate_fn == d2d::rules::ToolsQuest::kStand || npc.operate_fn == d2d::rules::operate_fn::kCairnStone || npc.operate_fn == d2d::rules::operate_fn::kGibbet || npc.operate_fn == d2d::rules::operate_fn::kInifussTree
                      || npc.operate_fn == d2d::rules::operate_fn::kSunAltar || npc.operate_fn == d2d::rules::operate_fn::kOrifice
                      || npc.operate_fn == d2d::rules::operate_fn::kJournal || npc.operate_fn == d2d::rules::operate_fn::kSanctuaryPortal) {
-@@ -2237,10 +3249,14 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2237,10 +3256,14 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
                      // FUN_00584e30: touching activates this level's waypoint
                      // (the town's, index 0, always is); an unlit one lights
                      // up (mode 1 → 2) and the panel waits for the next touch.
@@ -20858,7 +20867,7 @@ index 1600791..a0e74ee 100644
                  } else {
                      if (d2d::rules::is_healer(npc.hc_idx)) { d2d::rules::heal(character.stats); fight.cure(now_ms); }
                      // In Hell, a Den of Evil done before the reset existed
-@@ -2252,7 +3268,13 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2252,7 +3275,13 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
                          constexpr int kRespec = d2d::rules::kRespecQuest;
                          if (quest::bit(quest_bits, d2d::rules::DenQuest::kQuest, 0) && !quest::bit(quest_bits, kRespec, 1) && !quest::bit(quest_bits, kRespec, 0)) { d2d::rules::quest::set(quest_bits, kRespec, 13); d2d::rules::quest::set(quest_bits, kRespec, 1); }
                      }
@@ -20873,7 +20882,7 @@ index 1600791..a0e74ee 100644
                  }
                  player.walking = false; interact_npc = -1;
              } else if (!player.walking) {
-@@ -2318,7 +3340,8 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2318,7 +3347,8 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
          // The world goes on with the player dead (game.exe runs the rooms
          // around the corpse till the respawn): monsters see the dead player
          // as not alive (Fight::world) and think on.
@@ -20883,7 +20892,7 @@ index 1600791..a0e74ee 100644
          cain_step(now_ms, elapsed);
          for (const auto& neighbour : level->nearby) {           // over the edge, still in play
              auto& states = other_npcs[neighbour.level];
-@@ -2327,7 +3350,7 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2327,7 +3357,7 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
              npc_patrol(*game_data, *neighbour.level, states, { -1, -1, -1 }, now_ms, elapsed, Crowd{});
          }
          for (std::size_t i = 0; i < npc_states.size() && i < level->npcs.size(); ++i)
@@ -20892,7 +20901,7 @@ index 1600791..a0e74ee 100644
          // The player's mode as the merc's think reads it: 2 walk, 3 run, 6 walk in town.
          fight.owner_mode = !player.walking ? 1 : running && character.stats.values[d2d::d2s::kStamina] > 0 ? 3 : in_moor ? 2 : 6;
          fight.world(in_moor, now_ms, elapsed, crowd);
-@@ -2348,16 +3371,21 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2348,16 +3378,21 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
              act2_kill(kill, now_ms);
              act3_kill(kill, now_ms);
              act4_kill(kill, now_ms);
@@ -22808,7 +22817,7 @@ index dffab18..a48333b 100644
  }
  
 diff --git a/components/rules/rules.hpp b/components/rules/rules.hpp
-index 566d39d..cf34bac 100644
+index 566d39d..43889cf 100644
 --- a/components/rules/rules.hpp
 +++ b/components/rules/rules.hpp
 @@ -39,6 +39,8 @@ struct ItemInfo {
@@ -23212,15 +23221,6 @@ index 566d39d..cf34bac 100644
 -            for (int i = 0; i < 6; ++i) x += extra(i % 2 == 0 ? tables.prefix_cost : tables.suffix_cost, item.affixes[std::size_t(i)]);
 -            break;
 -        default: break;
--    }
--    long long cost = restock ? (max_stack - item.quantity) * x / max_stack : (max - item.durability) * x / max;
--    if (const auto price_row = tables.npc_prices.find(npc_id); price_row != tables.npc_prices.end()) {
--        const auto& prices = price_row->second;
--        cost = cost * prices.rep / 1024;
--        const int diff = header.active_difficulty();
--        for (int quest = 0; quest < 3; ++quest)
--            if (prices.qflag[std::size_t(quest)] && (header.quest_flag(diff, prices.qflag[std::size_t(quest)], 0) || header.quest_flag(diff, prices.qflag[std::size_t(quest)], 1)))
--                cost = cost * prices.qrep[std::size_t(quest)] / 1024;
 +    const int max_stack=std::max(total_max_stack(tables,item),1);
 +    if(item.ethereal||!item.identified)return 0;
 +    const bool durability=restock?item.quantity<max_stack:item.max_durability>0&&max>0&&item.durability<max&&!indestructible(tables,item);
@@ -23234,6 +23234,15 @@ index 566d39d..cf34bac 100644
 +            if(item_local_stat(tables,item,253)<=0)cost=npc_value(tables,npc_id,header,unit,PriceKind::Repair)*std::max(max_stack-std::max(item.quantity,1),0);
 +        }else cost=npc_value(tables,npc_id,header,std::int64_t(max-item.durability)*unit/max,PriceKind::Repair);
      }
+-    long long cost = restock ? (max_stack - item.quantity) * x / max_stack : (max - item.durability) * x / max;
+-    if (const auto price_row = tables.npc_prices.find(npc_id); price_row != tables.npc_prices.end()) {
+-        const auto& prices = price_row->second;
+-        cost = cost * prices.rep / 1024;
+-        const int diff = header.active_difficulty();
+-        for (int quest = 0; quest < 3; ++quest)
+-            if (prices.qflag[std::size_t(quest)] && (header.quest_flag(diff, prices.qflag[std::size_t(quest)], 0) || header.quest_flag(diff, prices.qflag[std::size_t(quest)], 1)))
+-                cost = cost * prices.qrep[std::size_t(quest)] / 1024;
+-    }
 -    return int(price_reduced(cost, reduced));
 +    return int(std::clamp<std::int64_t>(price_reduced(cost+charge,reduced),1,INT32_MAX));
  }
@@ -23578,7 +23587,71 @@ index 566d39d..cf34bac 100644
      auto put = std::move(*held);
      held.reset();
      if (hit >= 0) { held = std::move(items[std::size_t(hit)]); items.erase(items.begin() + hit); }
-@@ -675,6 +998,24 @@ inline bool equip(const Tables& tables, std::vector<d2d::d2s::Item>& items, std:
+@@ -646,14 +969,48 @@ inline bool put_in_grid(const Tables& tables, std::vector<d2d::d2s::Item>& items
+     return true;
+ }
+ 
++// Move belt items at column >= new_boxes into free 10x4 inventory spots.
++// Atomic: if any overflow item cannot fit, nothing is moved. With
++// apply=false only the fit is checked (for pre-validating an equip).
++inline bool rescue_belt_overflow(const Tables& tables, std::vector<d2d::d2s::Item>& items,
++                                 int new_boxes, bool apply = true) {
++    using namespace d2d::d2s;
++    if (new_boxes < 0) return false;
++    std::vector<d2d::d2s::Item> placed;
++    for (const auto& item : items)
++        if (item.location == item_location::kStored && item.panel == item_panel::kInventory) placed.push_back(item);
++    std::vector<std::pair<std::size_t, std::pair<int, int>>> moves;
++    for (std::size_t i = 0; i < items.size(); ++i) {
++        if (items[i].location != item_location::kBelt || items[i].column < new_boxes) continue;
++        std::vector<const d2d::d2s::Item*> occ;
++        for (const auto& p : placed) occ.push_back(&p);
++        const auto [w, h] = item_size(tables, items[i].code);
++        const auto spot = free_spot(tables, occ, 10, 4, w, h);
++        if (spot.first < 0) return false;
++        auto copy = items[i]; copy.column = spot.first; copy.row = spot.second;
++        placed.push_back(std::move(copy));
++        moves.emplace_back(i, spot);
++    }
++    if (!apply) return true;
++    for (const auto& [i, spot] : moves) {
++        auto& item = items[i];
++        item.location = item_location::kStored; item.panel = item_panel::kInventory;
++        item.column = spot.first; item.row = spot.second; item.slot = 0;
++    }
++    return true;
++}
++
+ // Equip `held` in body slot `slot` (1..10), swapping out what's there.
+ // In the hands, the other hand's item comes off too when the two can't
+ // be held together (a two-hander and a shield, a second weapon for a
+ // non-Barbarian) — as long as only one item comes off in all.
+ // ponytail: that displacing is the D2 behaviour for two-handers; for the
+ // second-weapon case it isn't checked against game.exe yet.
++// For the belt slot, pass the new belt's boxes: a smaller belt is refused
++// if its overflow potions cannot all fit in the inventory, otherwise they
++// are moved there instead of being left unreachable.
+ inline bool equip(const Tables& tables, std::vector<d2d::d2s::Item>& items, std::optional<d2d::d2s::Item>& held,
+-                  int slot, const Wearer& wearer) {
++                  int slot, const Wearer& wearer, int new_belt_boxes = -1) {
+     if (!held || !can_wear(tables, *held, slot, wearer)) return false;
+     const bool hand = slot == d2d::d2s::body_location::kRightArm || slot == d2d::d2s::body_location::kLeftArm;
+     const int other = hand ? d2d::d2s::body_location::kRightArm + d2d::d2s::body_location::kLeftArm - slot : 0;
+@@ -667,17 +1024,41 @@ inline bool equip(const Tables& tables, std::vector<d2d::d2s::Item>& items, std:
+         if (off >= 0) return false;
+         off = int(i);
+     }
++    if (slot == d2d::d2s::body_location::kBelt && new_belt_boxes >= 0
++        && std::ranges::any_of(items, [&](const auto& i) {
++               return i.location == d2d::d2s::item_location::kBelt && i.column >= new_belt_boxes; }))
++        if (!rescue_belt_overflow(tables, items, new_belt_boxes, false)) return false;
+     auto put = std::move(*held);
+     held.reset();
+     if (off >= 0) { held = std::move(items[std::size_t(off)]); items.erase(items.begin() + off); }
+     put.location = d2d::d2s::item_location::kEquipped; put.slot = slot; put.panel = 0; put.column = 0; put.row = 0;
+     items.push_back(std::move(put));
++    if (slot == d2d::d2s::body_location::kBelt && new_belt_boxes >= 0)
++        rescue_belt_overflow(tables, items, new_belt_boxes); // pre-checked above
      return true;
  }
  
@@ -23602,8 +23675,12 @@ index 566d39d..cf34bac 100644
 +
  // Put `held` in belt box `box` (0..boxes-1): potions, scrolls — ItemTypes
  // Beltable along the Equiv chain.
- // ponytail: swapping in a smaller belt doesn't check the rows it'd lose.
-@@ -967,17 +1308,18 @@ inline void apply_mod(const Tables& tables, const Mod& mod, std::vector<d2d::d2s
+-// ponytail: swapping in a smaller belt doesn't check the rows it'd lose.
++// Belt swaps are guarded in equip(); this only places into current boxes.
+ inline bool put_in_belt(const Tables& tables, std::vector<d2d::d2s::Item>& items, std::optional<d2d::d2s::Item>& held,
+                         int box, int boxes) {
+     if (!held || box < 0 || box >= boxes) return false;
+@@ -967,17 +1348,18 @@ inline void apply_mod(const Tables& tables, const Mod& mod, std::vector<d2d::d2s
  
  // Affix level for an item of level ilvl with base qlvl (the known D2
  // formula): ilvl - qlvl/2 below 99 - qlvl/2, else 2*ilvl - 99.
@@ -23626,7 +23703,7 @@ index 566d39d..cf34bac 100644
      int total = 0;
      for (std::size_t row = 1; row < list.size(); ++row) {
          const auto& affix = list[row];
-@@ -1026,9 +1368,30 @@ inline int pick_affix(const Tables& tables, const std::vector<Affix>& list, cons
+@@ -1026,9 +1408,30 @@ inline int pick_affix(const Tables& tables, const std::vector<Affix>& list, cons
  // comes off `rng` (stores, gambling, imbue) and none of the above is
  // rolled; base damage isn't kept on the item, so low's 75%, ethereal's 3/2
  // and dmg%'s +1 max damage on a weak weapon only reach its props.
@@ -23658,7 +23735,7 @@ index 566d39d..cf34bac 100644
      d2d::d2s::Item item;
      item.code = code;
      item.identified = true;
-@@ -1094,9 +1457,9 @@ inline d2d::d2s::Item generate_item(const Tables& tables, const std::string& cod
+@@ -1094,9 +1497,9 @@ inline d2d::d2s::Item generate_item(const Tables& tables, const std::string& cod
          }
      };
      // FUN_00557450's tail on every quality: ethereal, sockets, the class affix.
@@ -23670,7 +23747,7 @@ index 566d39d..cf34bac 100644
              item.ethereal = true;                          // FUN_0065e4d0
              if (kind == 1) item.defense = item.defense * 3 / 2;
              if (has_durability()) { item.max_durability = item.max_durability / 2 + 1; item.durability = max_durability(); }
-@@ -1190,7 +1553,10 @@ inline d2d::d2s::Item generate_item(const Tables& tables, const std::string& cod
+@@ -1190,7 +1593,10 @@ inline d2d::d2s::Item generate_item(const Tables& tables, const std::string& cod
      };
      if (quality <= 3) return plain(quality);
      auto special = [&](const std::vector<Special>& list) {
@@ -23682,7 +23759,7 @@ index 566d39d..cf34bac 100644
          int total = 0, pick = -1;
          for (const auto& row : list) if (fits(row)) total += std::max(1, row.rarity);
          if (total == 0) return -1;
-@@ -1241,27 +1607,39 @@ inline d2d::d2s::Item generate_item(const Tables& tables, const std::string& cod
+@@ -1241,27 +1647,39 @@ inline d2d::d2s::Item generate_item(const Tables& tables, const std::string& cod
          }
          quality = 6;
      }
@@ -23731,7 +23808,7 @@ index 566d39d..cf34bac 100644
      if (quality == 4 && unit_seed && base) {
          // Magic (FUN_00557450 case 4 -> FUN_005565e0): a prefix, then a
          // suffix (one at least: the suffix is forced when no prefix came),
-@@ -1383,65 +1761,59 @@ inline int gamble_price(const Tables& tables, const std::string& code, int clvl,
+@@ -1383,65 +1801,59 @@ inline int gamble_price(const Tables& tables, const std::string& code, int clvl,
      return int(price_reduced((lvl + mix) * ((level * 2 + 1) / 3 + 20) / 15, reduced));
  }
  
@@ -23831,7 +23908,7 @@ index 566d39d..cf34bac 100644
      return true;
  }
  
-@@ -1616,6 +1988,18 @@ inline std::string drink_at(const Tables& tables, std::vector<d2d::d2s::Item>& i
+@@ -1616,6 +2028,18 @@ inline std::string drink_at(const Tables& tables, std::vector<d2d::d2s::Item>& i
  inline std::string drink_item(const Tables& tables, std::vector<d2d::d2s::Item>& items, int id) {
      return drink_at(tables, items, std::ranges::find(items, id, &d2d::d2s::Item::id));
  }
@@ -23850,7 +23927,7 @@ index 566d39d..cf34bac 100644
  inline std::string drink_belt(const Tables& tables, std::vector<d2d::d2s::Item>& items, int col) {
      return drink_at(tables, items, std::ranges::find_if(items, [&](const d2d::d2s::Item& item) { return item.location == d2d::d2s::item_location::kBelt && item.column == col; }));
  }
-@@ -1674,13 +2058,13 @@ inline int potion_rate(int old_rate, int left, int amount, int len) {
+@@ -1674,13 +2098,13 @@ inline int potion_rate(int old_rate, int left, int amount, int len) {
  //   (FUN_0063c600). Without autobelt isc / tsc never go (FUN_0063c560);
  // - else the inventory's first free spot (FUN_005600a0); no room leaves it
  //   on the ground (FUN_0055c9a0 message 0x17: the class's "can't carry").
@@ -23868,7 +23945,7 @@ index 566d39d..cf34bac 100644
      using d2d::d2s::Item;
      const auto in_inventory = [](const Item& carried) { return carried.location == d2d::d2s::item_location::kStored && carried.panel == d2d::d2s::item_panel::kInventory; };
      const auto max_stack = [&](const std::string& code) { const auto found = tables.item_base.find(code); return found != tables.item_base.end() ? found->second.max_stack : 0; };
-@@ -1700,13 +2084,15 @@ inline Pickup pick_up(const Tables& tables, std::vector<d2d::d2s::Item>& items,
+@@ -1700,13 +2124,15 @@ inline Pickup pick_up(const Tables& tables, std::vector<d2d::d2s::Item>& items,
              return Pickup::kStays;
          }
      } else if (base != tables.item_base.end() && base->second.stackable && type_row != tables.types.end() && type_row->second.autostack) {
