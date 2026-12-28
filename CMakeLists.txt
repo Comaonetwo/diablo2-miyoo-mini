@@ -487,3 +487,115 @@ add_game_data_test(unique_minion d2-unique-minion-test)
 add_executable(d2-merc-conditions-test tests/merc_conditions.cpp src/disc_stream.cpp)
 target_link_libraries(d2-merc-conditions-test PRIVATE game)
 add_game_data_test(merc_conditions d2-merc-conditions-test)
+
+# COMBAT-003
+  add_executable(d2-demon-undead-stats-test tests/demon_undead_stats.cpp)
+  target_link_libraries(d2-demon-undead-stats-test PRIVATE rules)
+  add_test(NAME demon-undead-stats COMMAND d2-demon-undead-stats-test "${CMAKE_SOURCE_DIR}/work/game-data")
+
+# COMBAT-004
+  add_executable(d2-undead-damage-test tests/undead_damage.cpp)
+  target_link_libraries(d2-undead-damage-test PRIVATE rules)
+  add_test(NAME undead-damage COMMAND d2-undead-damage-test "${CMAKE_SOURCE_DIR}/work/game-data")
+
+# COMBAT-005
+  add_executable(d2-demon-ar-test tests/demon_ar.cpp)
+  target_link_libraries(d2-demon-ar-test PRIVATE rules)
+  add_test(NAME demon-ar COMMAND d2-demon-ar-test)
+
+# COMBAT-006
+  add_executable(d2-undead-ar-test tests/undead_ar.cpp)
+  target_link_libraries(d2-undead-ar-test PRIVATE rules)
+  add_test(NAME undead-ar COMMAND d2-undead-ar-test "${CMAKE_SOURCE_DIR}/work/game-data")
+
+# COMBAT-010
+add_executable(d2-damage-to-mana-test tests/damage_to_mana.cpp src/disc_stream.cpp)
+target_include_directories(d2-damage-to-mana-test PRIVATE src)
+target_link_libraries(d2-damage-to-mana-test PRIVATE game dcc)
+add_game_data_test(damage-to-mana d2-damage-to-mana-test)
+
+
+# COMBAT-013
+add_executable(d2-hit-blinds-target-test tests/hit_blinds_target.cpp src/disc_stream.cpp)
+target_link_libraries(d2-hit-blinds-target-test PRIVATE game)
+add_game_data_test(hit-blinds-target d2-hit-blinds-target-test)
+
+# COMBAT-016
+  add_executable(d2-pet-monster-blow-test tests/pet_monster_blow.cpp)
+  target_link_libraries(d2-pet-monster-blow-test PRIVATE rules)
+  add_test(NAME pet-monster-blow-defense COMMAND d2-pet-monster-blow-test)
+
+# PERLVL-003
+add_executable(d2-perlevel-mf-gf-test tests/perlevel_mf_gf.cpp src/disc_stream.cpp)
+target_link_libraries(d2-perlevel-mf-gf-test PRIVATE game)
+add_game_data_test(perlevel-mf-gf d2-perlevel-mf-gf-test)
+
+
+# PERLVL-004
+add_executable(d2-perlevel-attrs-test tests/perlevel_attrs.cpp src/disc_stream.cpp)
+target_link_libraries(d2-perlevel-attrs-test PRIVATE game)
+add_game_data_test(perlevel-attrs d2-perlevel-attrs-test)
+
+
+# PERLVL-005
+add_executable(d2-perlevel-resists-test tests/perlevel_resists.cpp src/disc_stream.cpp)
+target_link_libraries(d2-perlevel-resists-test PRIVATE game)
+add_game_data_test(perlevel-resists d2-perlevel-resists-test)
+
+
+# PERLVL-006
+  add_executable(d2-perlevel-absorb-test tests/perlevel_absorb.cpp)
+  target_link_libraries(d2-perlevel-absorb-test PRIVATE rules)
+  add_test(NAME perlevel-flat-absorb COMMAND d2-perlevel-absorb-test)
+
+# PERLVL-007
+  add_executable(d2-perlevel-procs-test tests/perlevel_procs.cpp)
+  target_link_libraries(d2-perlevel-procs-test PRIVATE rules)
+  target_compile_options(d2-perlevel-procs-test PRIVATE -UNDEBUG)
+  add_game_data_test(perlevel-procs d2-perlevel-procs-test)
+
+# PERLVL-011
+add_executable(d2-armor-perlevel-parity-test tests/armor_perlevel_parity.cpp src/disc_stream.cpp)
+target_link_libraries(d2-armor-perlevel-parity-test PRIVATE game)
+add_game_data_test(armor-perlevel-parity d2-armor-perlevel-parity-test)
+
+
+# INV-002
+  add_executable(d2-reduced-prices-test tests/reduced_prices.cpp)
+  target_link_libraries(d2-reduced-prices-test PRIVATE game)
+  add_test(NAME reduced-prices-cap COMMAND d2-reduced-prices-test)
+
+# LOOT-002
+  add_executable(d2-drop-quality-bounds-test tests/drop_quality_bounds.cpp)
+  target_link_libraries(d2-drop-quality-bounds-test PRIVATE rules)
+  add_test(NAME drop-quality-bounds COMMAND d2-drop-quality-bounds-test)
+
+# QUEST-002
+add_executable(d2-malus-stand-test tests/malus_stand.cpp src/disc_stream.cpp)
+target_link_libraries(d2-malus-stand-test PRIVATE game)
+add_game_data_test(malus-stand d2-malus-stand-test)
+
+
+# QUEST-003
+add_executable(d2-town-healers-test tests/town_healers.cpp src/disc_stream.cpp)
+target_link_libraries(d2-town-healers-test PRIVATE game)
+add_game_data_test(town-healers d2-town-healers-test)
+
+
+# WORLD-001
+
+add_executable(d2-waypoints-isolation-test tests/waypoints_isolation.cpp)
+target_include_directories(d2-waypoints-isolation-test PRIVATE work/sources/d2decomped/components/d2s work/sources/d2decomped/components/txt)
+add_game_data_test(waypoints-isolation d2-waypoints-isolation-test)
+
+# WORLD-002
+add_executable(d2-antidote-thawing-test tests/antidote_thawing.cpp src/disc_stream.cpp)
+target_include_directories(d2-antidote-thawing-test PRIVATE src)
+target_link_libraries(d2-antidote-thawing-test PRIVATE game dcc)
+add_game_data_test(antidote-thawing d2-antidote-thawing-test)
+
+
+# COMBAT-014
+add_executable(d2-hit-flee-target-test tests/hit_flee_target.cpp src/disc_stream.cpp)
+target_link_libraries(d2-hit-flee-target-test PRIVATE game)
+add_game_data_test(hit-flee-target d2-hit-flee-target-test)
