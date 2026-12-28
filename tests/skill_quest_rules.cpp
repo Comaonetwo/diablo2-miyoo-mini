@@ -131,6 +131,20 @@ int main(int argc, char** argv) try {
         for (int cast = 0; cast < 6; ++cast)   // it can miss
             s.run(60, { cmd::UseSkill{ skill("Plague Javelin"), 22.5f, 20.f, 900, false } }, [&] { most = std::max(most, s.missiles("plaguejavcloud")); });
         std::printf("  clouds: %d\n", most); CHECK(most >= 8);
+        Scene empty(d, hero(d, kAmazon, { "Plague Javelin" }));   // nobody struck: where its range runs out
+        most = 0;
+        empty.run(60, { cmd::UseSkill{ skill("Plague Javelin"), 24.f, 20.f, -1, false } }, [&] { most = std::max(most, empty.missiles("plaguejavcloud")); });
+        CHECK(most == 23);
+    });
+    test("a thrown gas potion leaves its ring", [&] {
+        Scene s(d, hero(d, kPaladin, {}));
+        s.foe(d, 22.f, 20.f, 900);
+        std::erase_if(s.w.character.items, [](const Item& item) { return item.location == item_location::kEquipped && (item.slot == 4 || item.slot == 5); });
+        Item potion; potion.code = "gpl"; potion.id = 7777; potion.location = item_location::kEquipped; potion.slot = 4; potion.quantity = 5;
+        s.w.character.items.push_back(potion);
+        int most = 0;
+        s.run(60, { cmd::UseSkill{ skill("Throw"), 22.f, 20.f, 900, false } }, [&] { most = std::max(most, s.missiles(d.missiles.at(d.thrown.at("gpl")).hit_sub)); });
+        std::printf("  gas clouds: %d\n", most); CHECK(most >= 8);
     });
     test("Lightning Fury's bolt at the unit it struck", [&] {
         Scene s(d, hero(d, kAmazon, { "Lightning Fury" }));

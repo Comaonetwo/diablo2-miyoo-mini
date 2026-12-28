@@ -12714,7 +12714,7 @@ index 764be6a..018823f 100644
  };
  
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..a17cfce 100644
+index ae9b2af..2da0550 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -13501,7 +13501,7 @@ index ae9b2af..a17cfce 100644
 +                    auto& turned = monsters[monster_index];
 +                    const auto conversion = game_data->skills.by_name.find("Conversion");
 +                    if (conversion != game_data->skills.by_name.end() && turned.align == 0 && swaps_ai(*game_data, turned)
-+                        && int(rng(100)) < skill.par[4] + (skill.par[5] - skill.par[4]) * (110 * lvl / (lvl + 6)) / 100
++                        && int(rng(100)) < d2d::rules::calc_dm(skill.par[4], skill.par[5], lvl)
 +                        && put_state(*game_data, turned, turned.cry, { conversion->second, lvl, now_ms + std::uint32_t(std::max(skill.par[2] + int(rng(std::max(skill.par[3], 1))), 1)) * 40 }, now_ms)) {
 +                        turned.align = 2; turned.set_kind = 0; turned.chase = -1;
 +                        if (const int clvl = int(character.stats.get(d2d::d2s::kLevel)); turned.stats.level > clvl && turned.own_level == 0) {
@@ -14588,7 +14588,7 @@ index ae9b2af..a17cfce 100644
              if (!missile.friendly || missile.skill < 0 || !missile.info) continue;   // the player's side's (a monster's carries its skill too)
              const auto* skill = game_data->skills.get(missile.skill);
              if (!skill) continue;
-@@ -2459,13 +2981,16 @@ auto Fight::missile_tick(std::uint32_t now_ms) -> void {
+@@ -2459,18 +2981,21 @@ auto Fight::missile_tick(std::uint32_t now_ms) -> void {
                      launch(sub->second, *skill, missile.level, missile.x + offset_x, missile.y + offset_y, 0, 0, sub->second.range, now_ms);
                  }
              }
@@ -14609,6 +14609,12 @@ index ae9b2af..a17cfce 100644
                          burn(i, damage, now_ms);
                      }
              }
+             // The Range runs out: the hit function goes off with no unit.
+-            static constexpr int kEnd[] = { 1, 3, 4, 9, 13, 14, 20, 22, 26, 29, 36, 48, 56 };
++            static constexpr int kEnd[] = { 1, 2, 3, 4, 9, 13, 14, 20, 22, 26, 29, 36, 48, 56 };
+             if (now_ms + 40 >= missile.dies && missile.frame < 0 && std::ranges::contains(kEnd, missile_info.hit_func)) burst(missile, now_ms);
+             // 15 (FUN_005af030, Frozen Orb): every Param1 frames SubMissile1
+             // toward direction `turn` of 64 (0x6e2b78 / 0x6e2a78), turning
 @@ -2512,10 +3037,10 @@ auto Fight::missile_tick(std::uint32_t now_ms) -> void {
                  area(missile, missile.x, missile.y, missile_info.param2 > 0 ? missile_info.param2 : calc(*skill, skill->aurarange, missile.level), now_ms);
              // 28 (FUN_005afb80, Volcano): every Param1 (else calc4) frames
