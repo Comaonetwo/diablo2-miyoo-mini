@@ -17920,7 +17920,7 @@ index d1a0c24..a880797 100644
                              const std::vector<d2d::drlg::Outdoor::RoomSeed>& made, const std::vector<d2d::drlg::PlainRoom>& plain,
                              std::vector<std::string>& notes);
 diff --git a/components/game/gamedata_load.cpp b/components/game/gamedata_load.cpp
-index 959440a..5389112 100644
+index 959440a..ad23bba 100644
 --- a/components/game/gamedata_load.cpp
 +++ b/components/game/gamedata_load.cpp
 @@ -33,6 +33,7 @@
@@ -18321,8 +18321,14 @@ index 959440a..5389112 100644
              if (const auto path = find(name)) push(*path);
          if (patched) check_patch_layer(mpqs);
  
-@@ -1506,7 +1604,16 @@ void load_game_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
- void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t map_seed) {
+@@ -1503,10 +1601,21 @@ void load_game_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+     load_tables(game_data, mpqs);
+ }
+ 
+-void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t map_seed) {
++namespace {
++
++void load_game_world_impl(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t map_seed, bool prefetch_first_field) {
      const auto start_ms = d2d::log::ms();
      auto act1 = std::make_unique<d2d::drlg::OutdoorAssets>();
 -    d2d::drlg::load_outdoor_assets(*act1, [&](const std::string& path) { return mpqs.try_read(path); });
@@ -18339,20 +18345,42 @@ index 959440a..5389112 100644
      place_act1(game_data, mpqs, *act1, map_seed);
      // The other levels build when they're first wanted (GameData::level).
      game_data.builder = std::make_shared<GameData::LevelBuilder>();
-@@ -1514,6 +1621,12 @@ void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t m
+@@ -1514,19 +1623,33 @@ void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t m
      load_npcs(game_data, mpqs);
      load_monsters(game_data, mpqs);
      load_skills(game_data, mpqs);
 +    // Build the camp's only walking exit before animation/audio caches grow.
-+    // Demand loading remains in place for the rest of the act.
-+    if (std::getenv("D2D_SERIAL_LOADING")) {
++    // Demand loading remains in place for the rest of the act. Skip when
++    // load_game_data() will return GameData by value, because install_level()
++    // records raw &game_data.town pointers in Level::nearby.
++    if (prefetch_first_field && std::getenv("D2D_SERIAL_LOADING")) {
 +        game_data.want_level(2);
 +        d2d::log::info("First field ready: {}", game_data.levels.contains(2));
 +    }
      d2d::log::info("Loading game data... done ({} ms)", d2d::log::ms() - start_ms);
      d2d::log::info("  Items: {}; sounds: {}; town NPCs/objects: {}",
                     game_data.item_tables ? "tables loaded" : "no item tables",
-@@ -1535,8 +1648,9 @@ std::optional<GameData> load_game_data(const fs::path& data_dir, const fs::path&
+                    game_data.sounds.size(), game_data.town.npcs.size());
+ }
+ 
++}  // namespace
++
++void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t map_seed) {
++    load_game_world_impl(game_data, mpqs, map_seed, /*prefetch_first_field=*/true);
++}
++
+ std::optional<GameData> load_game_data(const fs::path& data_dir, const fs::path& patch_installer, std::uint32_t map_seed,
+                                        bool tile_pixels) {
+     auto game_data = open_game_data(data_dir, patch_installer, tile_pixels);
+     if (!game_data) return std::nullopt;
+     try {
+         load_game_tables(*game_data, game_data->mpqs);
+-        load_game_world(*game_data, game_data->mpqs, map_seed);
++        load_game_world_impl(*game_data, game_data->mpqs, map_seed, /*prefetch_first_field=*/false);
+     } catch (const std::exception& error) {
+         d2d::log::error("load_game_data: {}", error.what());
+         return std::nullopt;
+@@ -1535,8 +1658,9 @@ std::optional<GameData> load_game_data(const fs::path& data_dir, const fs::path&
  }
  
  // A new game's seed and difficulty (the mazes' room counts, LvlMaze Rooms(N) / Rooms(H)).
@@ -18364,7 +18392,7 @@ index 959440a..5389112 100644
      for (auto& [id, job] : game_data.builder->jobs) job.wait();
      game_data.builder->jobs.clear();
      game_data.difficulty = difficulty;                  // the builds read it (build_maze): after they're done
-@@ -1546,9 +1660,23 @@ void set_map_seed(GameData& game_data, std::uint32_t seed, int difficulty) {
+@@ -1546,9 +1670,23 @@ void set_map_seed(GameData& game_data, std::uint32_t seed, int difficulty) {
                  .night_ambience = old.night_ambience, .day_event = old.day_event, .night_event = old.night_event,
                  .event_delay = old.event_delay, .light = old.light, .rain = old.rain };
      game_data.town = std::move(town);
