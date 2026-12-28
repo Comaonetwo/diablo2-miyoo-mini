@@ -374,6 +374,14 @@ target_include_directories(d2-loot-labels-test PRIVATE src)
 target_compile_options(d2-loot-labels-test PRIVATE -UNDEBUG)
 add_test(NAME combat-loot-labels COMMAND d2-loot-labels-test)
 
+add_executable(d2-perlevel-hp-mana-test tests/perlevel_hp_mana.cpp src/disc_stream.cpp)
+target_link_libraries(d2-perlevel-hp-mana-test PRIVATE game)
+add_game_data_test(perlevel-hp-mana d2-perlevel-hp-mana-test)
+
+add_executable(d2-perlevel-mana-test tests/perlevel_mana.cpp src/disc_stream.cpp)
+target_link_libraries(d2-perlevel-mana-test PRIVATE game)
+add_game_data_test(perlevel-mana d2-perlevel-mana-test)
+
 add_executable(d2-combat-feedback-test tests/combat_feedback.cpp src/disc_stream.cpp)
 target_include_directories(d2-combat-feedback-test PRIVATE src)
 target_link_libraries(d2-combat-feedback-test PRIVATE game dcc)
