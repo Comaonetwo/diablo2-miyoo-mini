@@ -340,6 +340,46 @@ int main(int argc, char** argv) try {
         std::puts("PASS 5: Enchanted summoned pet carries fire damage in pet_attack_fighter and hurts physical-immune targets");
     }
 
+    // Corpse Explosion applies passive fire pierce to non-immune targets without breaking fire immunity.
+    {
+        const int ce_id = d.skills.by_name.at("Corpse Explosion");
+        const auto* ce = d.skills.get(ce_id);
+        CHECK(ce != nullptr);
+        Level area = make_open_level(2);
+        auto run_ce = [&](int fire_res, int fire_pierce) {
+            d2d::rules::Rng rng{ 777 };
+            auto made = new_character(d, kNecromancer, "CeNecro", false, true, rng);
+            Character c;
+            c.name = made.header.name; c.header = made.header; c.character_class = kNecromancer;
+            c.stats = made.stats; c.items = made.items;
+            c.stats.values[kLevel] = 40;
+            if (fire_pierce > 0) {
+                auto ring = d2d::rules::generate_item(d.rules, "rin", 30, 4, rng);
+                ring.location = item_location::kEquipped; ring.slot = body_location::kRightRing;
+                ring.props = { { kPassiveFirePierce, 0, fire_pierce } };
+                c.items.push_back(ring);
+            }
+            World w(&d, -1, -1);
+            w.character = c;
+            w.arrive(&area, 20.f, 20.f, "ce");
+            w.fight.update_fighters(1000);
+            w.fight.rng = d2d::rules::Rng{ 888 };
+            auto body = make_monster(d, d.monsters.row("zombie1"), 20.f, 20.f, rng, 0);
+            body.mode = "DD"; body.hit_points = 0; body.stats.hit_points = 1000; body.corpse_used = false;
+            auto target = make_monster(d, d.monsters.row("zombie1"), 20.5f, 20.f, rng, 0);
+            target.stats.hit_points = target.hit_points = 10000;
+            target.boss_res[0] = 100 - d.monsters.types[std::size_t(target.type)].diff[0].res[0];
+            target.boss_res[2] = fire_res - d.monsters.types[std::size_t(target.type)].diff[0].res[2];
+            w.fight.monsters = { body, target };
+            w.fight.mon_level = &area;
+            w.fight.corpse_blast(*ce, 10, 0, 1100);
+            return 10000 - w.fight.monsters[1].hit_points;
+        };
+        const int dmg0 = run_ce(50, 0), dmg50 = run_ce(50, 50), dmg_imm = run_ce(100, 50);
+        CHECK(dmg0 > 0 && dmg50 == dmg0 * 2 && dmg_imm == 0);
+        std::puts("PASS CE: Corpse Explosion applies fire pierce to non-immune targets and respects fire immunity");
+    }
+
     return 0;
 } catch (const std::exception& e) {
     std::fprintf(stderr, "FAIL: %s\n", e.what());
