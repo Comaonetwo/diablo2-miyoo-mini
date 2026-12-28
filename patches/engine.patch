@@ -8091,6 +8091,27 @@ index ef146ca..afe7ef6 100644
  // Throws std::runtime_error on anything that isn't a 1.09–1.14d save.
  // Saves are user-supplied files: validate before trusting any field.
  inline Header parse_header(std::span<const std::byte> bytes) {
+diff --git a/components/d2s/d2s_automap.hpp b/components/d2s/d2s_automap.hpp
+index bedcc80..51e38a3 100644
+--- a/components/d2s/d2s_automap.hpp
++++ b/components/d2s/d2s_automap.hpp
+@@ -103,6 +103,7 @@ inline std::filesystem::path automap_file(const std::filesystem::path& dir, cons
+         detail::automap_put32(head, kAutomapIndexVersion);
+         detail::automap_put32(head + 4, 1);
+         detail::automap_put32(head + 8, map_seed);
++        for (std::uint32_t i = 1; i < 4; ++i) detail::automap_put32(head + 8 + 4 * i, 0);   // no stale seeds survive a reset
+         for (std::uint32_t i = 0; i < 4; ++i) fs::remove(slot_file(i), error);
+         slot = 0;
+     }
+@@ -150,7 +151,7 @@ inline AutomapLayer read_automap(const std::filesystem::path& path, int layer, s
+             }
+             std::vector<unsigned char> raw(size);
+             file.read(reinterpret_cast<char*>(raw.data()), std::streamsize(size));
+-            if (file.gcount() != std::streamsize(size)) return out;
++            if (file.gcount() != std::streamsize(size)) { AutomapLayer empty; empty.object_seed = object_seed; return empty; }
+             for (std::size_t at = 0; at + 6 <= raw.size(); at += 6)
+                 out.lists[list].push_back({ std::int16_t(raw[at] | raw[at + 1] << 8), std::int16_t(raw[at + 2] | raw[at + 3] << 8),
+                                             std::int16_t(raw[at + 4] | raw[at + 5] << 8) });
 diff --git a/components/d2s/d2s_items.hpp b/components/d2s/d2s_items.hpp
 index 8675e94..4ae881c 100644
 --- a/components/d2s/d2s_items.hpp
