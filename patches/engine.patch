@@ -12034,7 +12034,7 @@ index 64c4d3c..cdb1932 100644
  
  void attack_starts(const GameData& game_data, Monster& monster, std::string_view mode, d2d::rules::Rng& rng) {
 diff --git a/components/game/ai.hpp b/components/game/ai.hpp
-index 7d61510..073a5de 100644
+index 7d61510..22f264c 100644
 --- a/components/game/ai.hpp
 +++ b/components/game/ai.hpp
 @@ -52,7 +52,8 @@ struct UnitState {
@@ -12131,12 +12131,13 @@ index 7d61510..073a5de 100644
      // MonStats killable (game.exe: unit flag 0x4 off, FUN_005dca70's test):
      // the Dark Wanderer, the compelling orb. No one targets or hits it.
      bool killable = true;
-@@ -303,10 +319,19 @@ struct Monster {
+@@ -303,10 +319,20 @@ struct Monster {
          const auto& per_difficulty = type_info.diff[std::size_t(difficulty)];
          auto res = per_difficulty.res;
          for (std::size_t i = 0; i < 6; ++i) res[i] += boss_res[i];
 -        return { hit_points, stats.hit_points, stats.armor_class, stats.level, type_info.can_block ? per_difficulty.to_block : 0, res, per_difficulty.drain };
-+        return { hit_points, stats.hit_points, stats.armor_class, stats.level, type_info.can_block ? per_difficulty.to_block : 0, res, per_difficulty.drain, type_info.boss_column||boss==d2d::rules::Boss::champion||boss==d2d::rules::Boss::unique||boss==d2d::rules::Boss::superunique };
++        const auto diff = std::size_t(std::clamp(difficulty, 0, 2));
++        return { hit_points, stats.hit_points, stats.armor_class, stats.level, type_info.can_block ? per_difficulty.to_block : 0, res, per_difficulty.drain, type_info.boss_column||boss==d2d::rules::Boss::champion||boss==d2d::rules::Boss::unique||boss==d2d::rules::Boss::superunique, false, std::max(game_data.life_steal_divisor[diff], 1), std::max(game_data.mana_steal_divisor[diff], 1) };
      }
  };
  
@@ -12152,7 +12153,7 @@ index 7d61510..073a5de 100644
  // Whoever the monsters are after (the player, the merc), and what they
  // did to it this frame. The player comes first and its pets after it, as in
  // game.exe's player list (FUN_005b1900).
-@@ -325,9 +350,11 @@ struct Foe {
+@@ -325,9 +351,11 @@ struct Foe {
      std::vector<const Monster*> melee_by;     // who struck at it in melee this frame (Shiver Armor)
      std::vector<const Monster*> damaged_by;   // of those, whose blow did damage (Frozen Armor: the event's +8 over 0)
      std::vector<int> fired_by;                // the owners of the ReturnFire missiles that reached it this frame (Chilling Armor)
@@ -12164,7 +12165,7 @@ index 7d61510..073a5de 100644
      int mana_burn = 0;                        // mana it lost to Mana Burn this frame
      struct Cast { int skill = -1, level = 0; };
      Cast cursed;                              // a curse cast on it this frame (a Cursed boss's Amplify Damage, the Summoner's Weaken)
-@@ -342,12 +369,28 @@ struct Foe {
+@@ -342,12 +370,28 @@ struct Foe {
      int blessed = 0;                          // the wisps' dance's magic find (stat 0x50) put on it this frame
      d2d::rules::DiabloPick pick;              // what Diablo's target score reads off it (FUN_005e8530)
      int id = -1;                              // a pet's or monster's Monster::id (the player and merc: -1, always 0 / 1)
@@ -12195,7 +12196,7 @@ index 7d61510..073a5de 100644
      }
  };
  
-@@ -355,6 +398,16 @@ constexpr float kMeleeReach = 1.1f;           // cells between centres
+@@ -355,6 +399,16 @@ constexpr float kMeleeReach = 1.1f;           // cells between centres
  
  // A missile in flight (a quill rat's spike): straight on at its Missiles.txt
  // velocity until it hits the foe, a wall, or runs out of range.
@@ -12212,7 +12213,7 @@ index 7d61510..073a5de 100644
  struct Missile {
      const GameData::MissileInfo* info = nullptr;
      float x = 0, y = 0, velocity_x = 0, velocity_y = 0;       // cells, cells/s
-@@ -364,7 +417,14 @@ struct Missile {
+@@ -364,7 +418,14 @@ struct Missile {
      int owner = -1;                           // a monster's: its Monster::id (unit +0x98, FUN_00552fd0)
      int min = 0, max = 0, attack_rating = 0, level = 1;  // the merc's: damage, attack rating, level; a skill's level
      bool friendly = false;                    // the merc's, the player's: hits monsters, not the player
@@ -12227,7 +12228,7 @@ index 7d61510..073a5de 100644
      bool visual_only = false;                          // only a sight (a death blast's guts): hits nothing
      int skill = -1;                           // the player's: the skill whose damage it carries
      // A shrine's thrown potion: its Missiles.txt row damage, bursting over
-@@ -399,6 +459,7 @@ struct Missile {
+@@ -399,6 +460,7 @@ struct Missile {
      bool launched = false, follow = true;
      float flown_x = 0, flown_y = 0, aimed_x = 0, aimed_y = 0;
      std::vector<std::array<int, 4>> rooms;
@@ -12235,7 +12236,7 @@ index 7d61510..073a5de 100644
  };
  
  // A missile's speed, cells/s, for its velocity: FUN_0059fa30's path
-@@ -464,9 +525,14 @@ bool missile_fly(const Level& level, Missile& missile, Reach&& reach) {
+@@ -464,9 +526,14 @@ bool missile_fly(const Level& level, Missile& missile, Reach&& reach) {
  // A foe of `size` at (x, y) cells is in a subtile a missile entered this
  // frame (FUN_005ae1f0 -> FUN_00641cb0).
  inline bool missile_struck(const Level& level, const Missile& missile, float x, float y, int size) {
@@ -12252,7 +12253,7 @@ index 7d61510..073a5de 100644
  }
  
  // Direction 0..31 in D2's DCC order for a world step, like direction16:
-@@ -479,6 +545,72 @@ inline int direction32(float dx, float dy) {
+@@ -479,6 +546,72 @@ inline int direction32(float dx, float dy) {
      return kFromSector[std::size_t((sector % 32 + 32) % 32)];
  }
  
@@ -12325,7 +12326,7 @@ index 7d61510..073a5de 100644
  // Missiles fly (missile_fly; FUN_005ae1f0): a frame's move, then its
  // range, then, from its Activate'th frame, a foe whose footprint holds a
  // subtile it entered (rolling its to-hit) spends it either way
-@@ -495,11 +627,56 @@ void missiles_update(const Level& level, std::vector<Missile>& ms_, std::span<Fo
+@@ -495,11 +628,56 @@ void missiles_update(const Level& level, std::vector<Missile>& ms_, std::span<Fo
      const int frame = int(now_ms / 40);
      std::erase_if(ms_, [&](Missile& missile) {
          missile.flight.crossed.clear();
@@ -12382,7 +12383,7 @@ index 7d61510..073a5de 100644
          // A monster's guided one (missile do 7, FUN_005ae780: Bone Spirit)
          // turns to its foe every Param1 frames (0: 5) while that's 4..24 off
          // (FUN_006416d0: each axis less half the sizes, (short + 2 long) / 2);
-@@ -523,8 +700,8 @@ void missiles_update(const Level& level, std::vector<Missile>& ms_, std::span<Fo
+@@ -523,8 +701,8 @@ void missiles_update(const Level& level, std::vector<Missile>& ms_, std::span<Fo
          // is each frame; the fire (do 5) burns a foe within half a cell each
          // frame, once a frame for the cast (they share `struck`), its row's
          // element in 256ths less resistance and magic damage reduction.
@@ -12393,7 +12394,7 @@ index 7d61510..073a5de 100644
          if (missile.info && (missile.info->srv_do == 5 || missile.info->srv_do == 6) && missile.row) {
              if (missile.frame == frame) return false;
              missile.frame = frame;
-@@ -542,9 +719,23 @@ void missiles_update(const Level& level, std::vector<Missile>& ms_, std::span<Fo
+@@ -542,9 +720,23 @@ void missiles_update(const Level& level, std::vector<Missile>& ms_, std::span<Fo
                  if (!foe.alive || std::hypot(foe.x - missile.x, foe.y - missile.y) > 0.5f || std::ranges::contains(*missile.struck, key)) continue;
                  missile.struck->push_back(key);
                  const auto& row = *missile.row;
@@ -12420,7 +12421,7 @@ index 7d61510..073a5de 100644
              }
              return false;
          }
-@@ -553,7 +744,15 @@ void missiles_update(const Level& level, std::vector<Missile>& ms_, std::span<Fo
+@@ -553,7 +745,15 @@ void missiles_update(const Level& level, std::vector<Missile>& ms_, std::span<Fo
              const int key = -100 - int(&foe - foes.data());         // a ring's missiles strike each foe once
              if (std::ranges::contains(*missile.struck, key)) continue;
              missile.struck->push_back(key);
@@ -12437,7 +12438,7 @@ index 7d61510..073a5de 100644
              if (missile.info->hit_func == 19 && missile.skill >= 0) foe.marked = { missile.skill, missile.level };   // FUN_005ab110
              if (missile.info->return_fire && missile.owner >= 0) foe.fired_by.push_back(missile.owner);
              return true;
-@@ -600,7 +799,7 @@ void set_mode(const GameData& game_data, Monster& monster, std::string_view mode
+@@ -600,7 +800,7 @@ void set_mode(const GameData& game_data, Monster& monster, std::string_view mode
  // when the hit takes an eighth of its life or more; either way it notices.
  // True when this killed it.
  // ponytail: the eighth is the commonly given threshold, not traced.
@@ -17561,7 +17562,7 @@ index 38ac389..9b894d1 100644
      if (placement != layout.end())
          for (const auto& other_placement : layout)
 diff --git a/components/game/gamedata.hpp b/components/game/gamedata.hpp
-index d1a0c24..a880797 100644
+index d1a0c24..7ab7fb2 100644
 --- a/components/game/gamedata.hpp
 +++ b/components/game/gamedata.hpp
 @@ -111,6 +111,7 @@ struct Npc {
@@ -17766,7 +17767,7 @@ index d1a0c24..a880797 100644
                  int colour = item_colours.of(item.quality, item.unique_id, item.set_id, item.prefix, item.suffix, item.affixes, item.class_affix,
                                          item.socketed && !item.socketed_items.empty() ? item.socketed_items[0].code : std::string{});
                  if (const auto piece = item_pieces.find(item.code); piece != item_pieces.end() && item_types)
-@@ -452,16 +544,24 @@ struct GameData {
+@@ -452,16 +544,26 @@ struct GameData {
      // Decode the levels' tile pixels (the client draws them); a headless
      // server keeps only the tiles' headers and walk flags.
      bool tile_pixels = false;
@@ -17780,6 +17781,8 @@ index d1a0c24..a880797 100644
 +
      std::vector<std::int64_t> exp_next;          // experience.txt: exp for level+1, by level
      std::array<std::int64_t, 3> resist_penalty{ 0, -40, -100 };   // DifficultyLevels.txt
++    std::array<int, 3> life_steal_divisor{ 1, 2, 3 };             // DifficultyLevels LifeStealDivisor
++    std::array<int, 3> mana_steal_divisor{ 1, 2, 3 };             // DifficultyLevels ManaStealDivisor
      std::array<int, 3> curse_divisor{};          // DifficultyLevels AiCurseDivisor (+0x1c): Confuse / Attract / Dim Vision / Terror's length / it (FUN_005c37a0)
 +    std::array<int, 3> freeze_divisor{}; // DifficultyLevels MonsterFreezeDivisor
      std::array<int, 3> cold_divisor{};           // DifficultyLevels MonsterColdDivisor (+0x18): a monster's chill length / it
@@ -17792,7 +17795,7 @@ index d1a0c24..a880797 100644
      // String keys for item names, indexed the way the save's IDs are (see
      // item_lines): uniques/sets by row without separators, magic affixes by
      // raw row, rare names by raw row, runewords by RunewordN rank.
-@@ -481,7 +581,6 @@ struct GameData {
+@@ -481,7 +583,6 @@ struct GameData {
          int spell_desc = 0, spell_calc = 0, spell_stat = -1;
      };
      std::unordered_map<std::string, ItemDesc> item_desc;
@@ -17800,7 +17803,7 @@ index d1a0c24..a880797 100644
      // ItemStatCost.txt description columns, by stat ID, and what the skill
      // descfuncs need: skill name keys by skill ID, CharStats strings by class.
      struct StatDesc {
-@@ -554,6 +653,9 @@ struct GameData {
+@@ -554,6 +655,9 @@ struct GameData {
      // builds and links outdoor neighbours (Level::nearby). load.hpp.
      mutable std::map<int, std::unique_ptr<Level>> levels;
      const Level* level(int id) const;
@@ -17810,7 +17813,7 @@ index d1a0c24..a880797 100644
      // The town of level `id`'s act: the camp, or a later act's town (built
      // on demand like any level; null while its act isn't built).
      [[nodiscard]] const Level* town_of(int id) const { return level(d2d::rules::level_ids::kActTowns[std::size_t(d2d::rules::level_ids::act_of(id))]); }
-@@ -571,6 +673,7 @@ struct GameData {
+@@ -571,6 +675,7 @@ struct GameData {
      std::array<std::string, 2> unique_formats;         // strings 0x6b9 ("%0 %1"), 0x6ba ("%0 %1 %2")
      std::vector<d2d::rules::ShrineRow> shrines;        // Shrines.txt
      std::vector<std::array<int, 4>> area_level;        // Levels.txt MonLvl1Ex..3Ex, then classic MonLvl1, by Id
@@ -17818,7 +17821,7 @@ index d1a0c24..a880797 100644
      std::vector<d2d::rules::LevelMon> level_mon;       // Levels.txt monster columns, by Id
      std::vector<d2d::rules::ObjGroup> obj_groups;      // objgroup.txt rows by Offset (FUN_00552610)
      std::vector<std::uint8_t> obj_subclass;            // objects.txt SubClass by Id (+0x167: 552610's throttle, 0x40 a waypoint)
-@@ -581,6 +684,7 @@ struct GameData {
+@@ -581,6 +686,7 @@ struct GameData {
      std::vector<d2d::drlg::Placed> act2_layout;        // act 2's (its own act tiles: the acts overlap)
      d2d::drlg::Act3Layout act3_layout;                 // act 3's, and its jungle's cells
      std::vector<d2d::drlg::Placed> act4_layout;        // act 4's
@@ -17826,7 +17829,7 @@ index d1a0c24..a880797 100644
      // The layout level `id`'s act placed it in (empty for acts not laid out).
      [[nodiscard]] const std::vector<d2d::drlg::Placed>& layout_of(int id) const {
          static const std::vector<d2d::drlg::Placed> kNone;
-@@ -589,6 +693,7 @@ struct GameData {
+@@ -589,6 +695,7 @@ struct GameData {
              case 1: return act2_layout;
              case 2: return act3_layout.levels;
              case 3: return act4_layout;
@@ -17834,7 +17837,7 @@ index d1a0c24..a880797 100644
              default: return kNone;
          }
      }
-@@ -616,9 +721,19 @@ struct GameData {
+@@ -616,9 +723,19 @@ struct GameData {
      struct MonSound {
          std::array<int, 2> attack{}, weapon{}, att_del{}, wea_del{}, att_prb{ 100, 100 };
          int hit = 0, death = 0, hit_del = 0, death_del = 0;
@@ -17854,7 +17857,7 @@ index d1a0c24..a880797 100644
      fs::path data_dir;                                  // the MPQs' folder
      // CharStats WalkVelocity / RunVelocity by d2s class. Running adds
      // run*100/walk - 100 to velocitypercent (FUN_00620e80): +50%.
-@@ -635,27 +750,29 @@ struct GameData {
+@@ -635,27 +752,29 @@ struct GameData {
      // (FUN_0064b860), ToHit (rolls the attack rating), CollideKill (spent on
      // its first hit; else flies through), Pierce (may fly on, stat 328 %),
      // pSrvHitFunc (+0x0e, table 0x73c840) and its sHitPar1 (+0x4c).
@@ -17889,7 +17892,7 @@ index d1a0c24..a880797 100644
      Npc town_portal;                                       // object 59 (TP): a town portal's look and light
      std::unordered_map<std::string, std::string> thrown;   // a throwing weapon's code: its Missiles.txt row (weapons.txt missiletype)
      std::vector<std::size_t> mon_bin;                  // game.exe's MonStats unit ids -> rows (no Expansion row)
-@@ -799,16 +916,18 @@ struct GameData::LevelBuilder {
+@@ -799,16 +918,18 @@ struct GameData::LevelBuilder {
  // The levels d2d builds so far: Act 1's (the town is GameData::town),
  // Act 2's, Kurast Docks (75: Meshif's boat lands there), the jungle
  // (76-78), Kurast up to Travincal (79-83) and its dungeons (84-102),
@@ -17910,7 +17913,7 @@ index d1a0c24..a880797 100644
  CofAnim npc_cof(const d2d::mpq::Stack& mpqs, const Npc& npc, std::string_view mode);
  
  std::vector<std::string> split_variants(std::string_view text);
-@@ -942,7 +1061,7 @@ void finish_level(Level& level);
+@@ -942,7 +1063,7 @@ void finish_level(Level& level);
  [[nodiscard]] inline bool in_town(const Level* level) { return level && d2d::rules::level_ids::is_town(level->id); }
  // A town's spawn spots from its DS1 specials: Level::start, portal_spot.
  void find_spawn_spots(Level& level);
@@ -17920,7 +17923,7 @@ index d1a0c24..a880797 100644
                              const std::vector<d2d::drlg::Outdoor::RoomSeed>& made, const std::vector<d2d::drlg::PlainRoom>& plain,
                              std::vector<std::string>& notes);
 diff --git a/components/game/gamedata_load.cpp b/components/game/gamedata_load.cpp
-index 959440a..5389112 100644
+index 959440a..95412b4 100644
 --- a/components/game/gamedata_load.cpp
 +++ b/components/game/gamedata_load.cpp
 @@ -33,6 +33,7 @@
@@ -18129,10 +18132,12 @@ index 959440a..5389112 100644
              const auto shift = states_table.get(row, "colorshift");
              state.shift = shift.empty() ? -1 : std::atoi(std::string(shift).c_str());
              state.pri = std::atoi(std::string(states_table.get(row, "colorpri")).c_str());
-@@ -712,13 +760,20 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -712,13 +760,22 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
      if (const auto difficulty_table = txt("DifficultyLevels"); difficulty_table.size() >= 3)
          for (std::size_t row = 0; row < 3; ++row) {
              game_data.resist_penalty[row] = std::stoll(std::string(difficulty_table.get(row, "ResistPenalty")));
++            game_data.life_steal_divisor[row] = std::max(std::atoi(std::string(difficulty_table.get(row, "LifeStealDivisor")).c_str()), 1);
++            game_data.mana_steal_divisor[row] = std::max(std::atoi(std::string(difficulty_table.get(row, "ManaStealDivisor")).c_str()), 1);
 +            game_data.freeze_divisor[row]=std::atoi(std::string(difficulty_table.get(row,"MonsterFreezeDivisor")).c_str());
              game_data.cold_divisor[row] = std::atoi(std::string(difficulty_table.get(row, "MonsterColdDivisor")).c_str());
              game_data.curse_divisor[row] = std::atoi(std::string(difficulty_table.get(row, "AiCurseDivisor")).c_str());
@@ -18151,7 +18156,7 @@ index 959440a..5389112 100644
      for (const auto* table : { &weapons, &armor, &misc })
          for (std::size_t row = 0; row < table->size(); ++row)
              game_data.rules.item_info[std::string(table->get(row, "code"))] = {
-@@ -731,7 +786,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -731,7 +788,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                  table == &weapons && table->get(row, "2handed") == "1", table == &weapons && table->get(row, "1or2handed") == "1",
                  std::atoi(std::string(table->get(row, "reqstr")).c_str()), std::atoi(std::string(table->get(row, "reqdex")).c_str()),
                  std::atoi(std::string(table->get(row, "levelreq")).c_str()), std::string(table->get(row, "flippyfile")),
@@ -18161,7 +18166,7 @@ index 959440a..5389112 100644
      std::vector<std::string> type_order;
      for (std::size_t row = 0; row < types.size(); ++row) {
          const std::string code(types.get(row, "Code"));
-@@ -744,9 +800,11 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -744,9 +802,11 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
              types.get(row, "TreasureClass") == "1", std::atoi(std::string(types.get(row, "Rarity")).c_str()) };
          auto& item_type = game_data.rules.types[code];
          item_type.throwable = types.get(row, "Throwable") == "1";
@@ -18173,7 +18178,7 @@ index 959440a..5389112 100644
          item_type.max_sock = { std::atoi(std::string(types.get(row, "MaxSock1")).c_str()), std::atoi(std::string(types.get(row, "MaxSock25")).c_str()),
                                 std::atoi(std::string(types.get(row, "MaxSock40")).c_str()) };
          static constexpr std::string_view kStaffCls[] = { "ama", "sor", "nec", "pal", "bar", "dru", "ass" };
-@@ -795,6 +853,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -795,6 +855,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                                            number("bitfield1"), number("quest") > 0, number("unique") > 0, number("spawnstack"),
                                            table == &misc ? 0 : number("rarity") };
                  auto& base = game_data.rules.item_base[code];
@@ -18182,7 +18187,7 @@ index 959440a..5389112 100644
                  base.gem_sockets = number("gemsockets");
                  base.auto_prefix = table == &misc ? 0 : number("auto prefix");
                  base.nightmare_upgrade = std::string(table->get(row, "NightmareUpgrade"));
-@@ -820,13 +880,22 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -820,13 +882,22 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                      if (vendor_item.max > 0 || vendor_item.magic_max > 0) game_data.rules.vendor_items[vendor].push_back(std::move(vendor_item));
                  }
              }
@@ -18206,7 +18211,7 @@ index 959440a..5389112 100644
              else if (stat1 == "manarecovery") potion.mana = number("calc1");
              else if (stat1 == "hitpoints" && stat2 == "mana") { potion.life = number("calc1"); potion.mana = number("calc2"); potion.percent = true; }
              else if (misc.get(row, "pSpell") == "6") {             // antidote / thawing: the states they clear (cstate1/2)
-@@ -928,18 +997,24 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -928,18 +999,24 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                      if (found == prop.end()) continue;
                      auto num = [&](const char* column) { return std::atoi(std::string(gems_table.get(row, pre + column)).c_str()); };
                      const int par = num("Param"), minimum = num("Min"), maximum = num("Max");
@@ -18233,7 +18238,7 @@ index 959440a..5389112 100644
                      }
                  }
      }
-@@ -967,6 +1042,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -967,6 +1044,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                  game_data.rules.skill_itype[id] = std::string(table.get(row, "itypea1"));
                  if (id >= game_data.rules.skill_levels.size()) game_data.rules.skill_levels.resize(id + 1);
                  game_data.rules.skill_levels[id] = { std::atoi(std::string(table.get(row, "reqlevel")).c_str()), std::atoi(std::string(table.get(row, "maxlvl")).c_str()) };
@@ -18242,7 +18247,7 @@ index 959440a..5389112 100644
              }
          }
          const auto charstats_table = txt("CharStats");
-@@ -1080,10 +1157,11 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1080,10 +1159,11 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          game_data.rules.suffix_cost = pairs("MagicSuffix", "multiply", "add", true);
          game_data.rules.unique_cost = pairs("UniqueItems", "cost mult", "cost add", false);
          game_data.rules.set_cost    = pairs("SetItems", "cost mult", "cost add", false);
@@ -18258,7 +18263,7 @@ index 959440a..5389112 100644
              for (const auto& level : pairs(file_name, column, column, all)) target->push_back(level.first);
          // Item generation (components/rules generate_item / gamble_item).
          auto num = [](std::string_view text) { return std::atoi(std::string(text).c_str()); };
-@@ -1254,7 +1332,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1254,7 +1334,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          if (const auto difficulty_table = txt("DifficultyLevels"); difficulty_table.size() >= 3)
              for (std::size_t row = 0; row < 3; ++row)
                  game_data.rules.gamble_rates[row] = { num(difficulty_table.get(row, "GambleRare")), num(difficulty_table.get(row, "GambleSet")),
@@ -18267,7 +18272,7 @@ index 959440a..5389112 100644
          if (auto bytes = mpqs.try_read(R"(data\global\excel\npc.txt)")) {
              const d2d::txt::Table table(*bytes);
              for (std::size_t row = 0; row < table.size(); ++row) {
-@@ -1285,6 +1363,21 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1285,6 +1365,21 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          std::ranges::sort(runewords);
          for (auto& [number, key] : runewords) item_names.runeword.push_back(std::move(key));
      }
@@ -18289,7 +18294,7 @@ index 959440a..5389112 100644
      // inventory.txt "<Class>2" rows are the 800x600 layouts.
      const auto inv = txt("inventory");
      for (std::size_t row = 0; row < inv.size(); ++row) {
-@@ -1343,6 +1436,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1343,6 +1438,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                      class_skill.col = num(desc.get(found->second, "SkillColumn"));
                      class_skill.icon = num(desc.get(found->second, "IconCel"));
                      class_skill.name = std::string(desc.get(found->second, "str name"));
@@ -18298,7 +18303,7 @@ index 959440a..5389112 100644
                  }
                  names.emplace_back(skills.get(row, "skill"));
                  list.push_back(std::move(class_skill));
-@@ -1421,7 +1516,10 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
+@@ -1421,7 +1518,10 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
          d2d::mpq::Stack mpqs;
          auto push = [&](const fs::path& path) {
              mpqs.push(path);
@@ -18310,7 +18315,7 @@ index 959440a..5389112 100644
          };
          // 1.14d's patch layer ranks above everything (game.exe opens
          // patch_d2.mpq first). An explicit patch (d2d.cfg `patch =`, which
-@@ -1462,8 +1560,8 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
+@@ -1462,8 +1562,8 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
          // silent in load_scene and per-class loaders skip on miss.
          if (const auto d2char = find("d2char.mpq")) push(*d2char);
          // Sounds: expansion speech, speech, effects, music (Sounds.txt paths).
@@ -18321,7 +18326,7 @@ index 959440a..5389112 100644
              if (const auto path = find(name)) push(*path);
          if (patched) check_patch_layer(mpqs);
  
-@@ -1506,7 +1604,16 @@ void load_game_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1506,7 +1606,16 @@ void load_game_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
  void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t map_seed) {
      const auto start_ms = d2d::log::ms();
      auto act1 = std::make_unique<d2d::drlg::OutdoorAssets>();
@@ -18339,7 +18344,7 @@ index 959440a..5389112 100644
      place_act1(game_data, mpqs, *act1, map_seed);
      // The other levels build when they're first wanted (GameData::level).
      game_data.builder = std::make_shared<GameData::LevelBuilder>();
-@@ -1514,6 +1621,12 @@ void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t m
+@@ -1514,6 +1623,12 @@ void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t m
      load_npcs(game_data, mpqs);
      load_monsters(game_data, mpqs);
      load_skills(game_data, mpqs);
@@ -18352,7 +18357,7 @@ index 959440a..5389112 100644
      d2d::log::info("Loading game data... done ({} ms)", d2d::log::ms() - start_ms);
      d2d::log::info("  Items: {}; sounds: {}; town NPCs/objects: {}",
                     game_data.item_tables ? "tables loaded" : "no item tables",
-@@ -1535,8 +1648,9 @@ std::optional<GameData> load_game_data(const fs::path& data_dir, const fs::path&
+@@ -1535,8 +1650,9 @@ std::optional<GameData> load_game_data(const fs::path& data_dir, const fs::path&
  }
  
  // A new game's seed and difficulty (the mazes' room counts, LvlMaze Rooms(N) / Rooms(H)).
@@ -18364,7 +18369,7 @@ index 959440a..5389112 100644
      for (auto& [id, job] : game_data.builder->jobs) job.wait();
      game_data.builder->jobs.clear();
      game_data.difficulty = difficulty;                  // the builds read it (build_maze): after they're done
-@@ -1546,9 +1660,23 @@ void set_map_seed(GameData& game_data, std::uint32_t seed, int difficulty) {
+@@ -1546,9 +1662,23 @@ void set_map_seed(GameData& game_data, std::uint32_t seed, int difficulty) {
                  .night_ambience = old.night_ambience, .day_event = old.day_event, .night_event = old.night_event,
                  .event_delay = old.event_delay, .light = old.light, .rain = old.rain };
      game_data.town = std::move(town);
@@ -21779,7 +21784,7 @@ index 24fe663..e4da48a 100644
  
  }  // namespace d2d::mpq
 diff --git a/components/rules/combat.hpp b/components/rules/combat.hpp
-index 8843530..51b5269 100644
+index 8843530..39962fa 100644
 --- a/components/rules/combat.hpp
 +++ b/components/rules/combat.hpp
 @@ -39,6 +39,7 @@ using StatSum = std::array<std::int64_t, 512>;
@@ -21897,15 +21902,16 @@ index 8843530..51b5269 100644
      fighter.thorns = int(stat(kAttackerTakesDamage)); fighter.thorns_light = int(stat(kAttackerTakesLightningDamage)); fighter.thorns_pct = int(stat(kThornsPercent));
      fighter.life_regen = int(stat(kHitPointRegeneration)); fighter.mana_regen = int(stat(kManaRecoveryBonus));
      return fighter;
-@@ -200,6 +233,7 @@ struct Target {
+@@ -200,6 +233,8 @@ struct Target {
      int hit_points = 1, max_hp = 1, armor_class = 0, level = 1, block = 0;
      std::array<int, 6> res{};
      int drain = 100;
 +    bool boss=false,player_like=false;
++    int life_steal_divisor = 1, mana_steal_divisor = 1;
  };
  // What one player hit does: the instant damage (physical after resistance,
  // fire / lightning / cold / magic, crushing blow), leeched life and mana,
-@@ -208,7 +242,7 @@ struct Blow {
+@@ -208,7 +243,7 @@ struct Blow {
      bool hit = false, blocked = false, crushing = false, deadly = false, bleed = false, knockback = false;
      int damage = 0, life = 0, mana = 0, poison = 0, poison_ticks = 0, chill_ticks = 0;
      int phys = 0;                        // the physical rolled, before resistance (Dragon Tail's fire is a share of it)
@@ -21914,7 +21920,7 @@ index 8843530..51b5269 100644
  };
  inline int resisted(int dmg, int res) { return res >= 100 ? 0 : dmg * (100 - res) / 100; }
  
-@@ -229,7 +263,7 @@ struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi =
+@@ -229,7 +264,7 @@ struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi =
  // ponytail: pierce against immunity is the published rule; its code in
  // game.exe isn't traced.
  inline Blow missile_blow(const MissileDamage& damage, const Target& target, const std::array<int, 4>& pierce, Rng& rng,
@@ -21923,7 +21929,7 @@ index 8843530..51b5269 100644
      if (damage.phys_hi > 0) {
          const int physical = rng.range(damage.phys_lo, damage.phys_hi) >> 8;
          blow.phys += physical;
-@@ -246,9 +280,17 @@ inline Blow missile_blow(const MissileDamage& damage, const Target& target, cons
+@@ -246,9 +281,17 @@ inline Blow missile_blow(const MissileDamage& damage, const Target& target, cons
          blow.poison_ticks = std::max(blow.poison_ticks, std::max(damage.elen, 1));
          return blow;
      }
@@ -21943,7 +21949,7 @@ index 8843530..51b5269 100644
      return blow;
  }
  
-@@ -269,22 +311,22 @@ struct Swing {
+@@ -269,22 +312,22 @@ struct Swing {
      int fire_pct = 0, cold_pct = 0, ltng_pct = 0, cold_len = 0;
      // Smite (FUN_005ce9f0): the shield's damage, sure to hit, and the record
      // marked built (flags 2), so FUN_0057dbf0 skips FUN_0057b7d0: no crit,
@@ -21979,7 +21985,7 @@ index 8843530..51b5269 100644
      std::int64_t low, high;                                  // 256ths
      if (swing.smite) {
          const std::int64_t smite_pct = std::max<std::int64_t>(fighter.smite_pct + swing.ed_pct, -90);
-@@ -299,6 +341,21 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -299,6 +342,21 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
          low = fighter.phys_lo + fighter.phys_lo * physical_pct / 100;
          high = fighter.phys_hi + fighter.phys_hi * physical_pct / 100;
      }
@@ -21988,7 +21994,7 @@ index 8843530..51b5269 100644
 +
 +// The player's melee hit on `t` (hit chance, then the monster's block):
 +// critical or deadly strike doubles the physical damage; physical resistance cuts it;
-+// leech is the physical damage dealt x steal % x Drain %; crushing blow
++// leech is the physical damage dealt x steal % x Drain % / difficulty divisor; crushing blow
 +// takes a quarter of its current life (less physical resistance).
 +// Single-player current-life fractions; monster rank and ranged hits matter.
 +inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl, Rng& rng, const Swing& swing = {}) {
@@ -22001,7 +22007,7 @@ index 8843530..51b5269 100644
      std::int64_t damage = high > low ? low + rng(int(high - low)) : low;
      const int rolled = int(damage >> 8);                       // before crit: what Vengeance's elements are a share of
      // The mastery crit, critical strike and deadly strike are separate
-@@ -316,13 +373,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -316,17 +374,22 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
      // it a tick (record [10], 256ths).
      const std::int64_t conv = swing.conv_type >= 0 && swing.conv_type < 5 ? damage * std::clamp(swing.conv_pct, 0, 100) / 100 : 0;
      damage -= conv;
@@ -22022,8 +22028,14 @@ index 8843530..51b5269 100644
 +        blow.stun_ticks = int(std::min<std::int64_t>(std::int64_t(swing.stun_ticks) + std::int64_t(fighter.stun_len) * swing.srcdam / 128, 250));
          return blow;
      }
-     blow.life = phys * fighter.life_steal * target.drain / 10000;
-@@ -346,11 +408,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+-    blow.life = phys * fighter.life_steal * target.drain / 10000;
+-    blow.mana = phys * fighter.mana_steal * target.drain / 10000;
++    blow.life = int(std::int64_t(phys) * fighter.life_steal * target.drain / (10000LL * std::max(target.life_steal_divisor, 1)));
++    blow.mana = int(std::int64_t(phys) * fighter.mana_steal * target.drain / (10000LL * std::max(target.mana_steal_divisor, 1)));
+     static constexpr int kRes[5] = { 2, 3, 4, 5, 1 };             // element -> Target::res index
+     int elem = conv > 0 && swing.conv_type != 3 ? resisted(int(conv >> 8), target.res[std::size_t(kRes[swing.conv_type])]) : 0;
+     elem += resisted(rolled * swing.fire_pct / 100, target.res[2]) + resisted(rolled * swing.ltng_pct / 100, target.res[3]);
+@@ -346,11 +409,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
      }
      if (conv > 0 && swing.conv_type == 2 && resisted(int(conv >> 8), target.res[4]) > 0)
          blow.chill_ticks = std::max(blow.chill_ticks, resisted(std::max(fighter.elem[2].second > 0 ? fighter.cold_len : 0, 50), target.res[4]));
@@ -22044,7 +22056,7 @@ index 8843530..51b5269 100644
      blow.damage = phys + elem + crushing_blow;
      return blow;
  }
-@@ -363,9 +432,10 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -363,9 +433,10 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
  // and mode not 2: walking keeps it whole), Weapon Block standing (two claws:
  // weapon class HT2), then evade
  // while moving, else dodge a swing / avoid a missile; then physical damage
@@ -22058,7 +22070,7 @@ index 8843530..51b5269 100644
  // FUN_0057b7d0), see chill_length. Poison (stats 57/58 = El min/max x 10,
  // 59 = Dur x 2, FUN_005a502b) is life per tick in 256ths less poison
  // resist, for its ticks less poison length reduction (the resist table at
-@@ -381,43 +451,74 @@ inline int chill_length(const Fighter& defender, int len) {
+@@ -381,43 +452,74 @@ inline int chill_length(const Fighter& defender, int len) {
  }
  // `physical` / `elemental` (fire, lightning, cold): the parts of `damage`
  // Bone Armor (22) and Cyclone Armor (25) absorb.
