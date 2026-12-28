@@ -1305,7 +1305,7 @@ static void synthetic(){
  tapped.boss_res[0]=0;c.stats.values[kLife]=0;f.pmode=kModeDT;f.land(0,{.hit=true,.damage=20,.life=20,.phys=20},true,100);CHECK(c.stats.get(kLife)==0);
  world.merc->hit_points=0;world.merc->mode="DT";{Fight::ActorScope owner(f.damage_actor,1);f.land(0,{.hit=true,.damage=20,.life=20,.phys=20},false,100);}CHECK(world.merc->hit_points==0);
  // Delayed children preserve summon ownership across ticker and explosion callbacks.
- auto& generator=data.missiles["pet-generator"];generator.srv_do=6;generator.sub="bolt";generator.hit_func=2;generator.hit_sub="bolt";
+ auto& generator=data.missiles["pet-generator"];generator.srv_do=6;generator.sub="bolt";generator.hit_func=4;generator.hit_sub="bolt";
  f.missiles.clear();f.pending.clear();Missile parent;parent.info=&generator;parent.friendly=true;parent.skill=5;parent.level=3;parent.owner=102;parent.item_actor=2;parent.born=0;parent.dies=1000;f.missiles.push_back(parent);f.missile_tick(80);
  CHECK(!f.pending.empty()&&f.pending.back().item_actor==2&&f.pending.back().owner==102);f.pending.clear();f.burst(parent,120);CHECK(f.pending.size()==1&&f.pending[0].item_actor==2&&f.pending[0].owner==102&&f.damage_actor==0&&f.damage_pet_id==-1);
  std::puts("PASS summon Life Tap source identity, caps, expiry, elemental-only, blocked, immune, missing/dead source and lethal hit");
