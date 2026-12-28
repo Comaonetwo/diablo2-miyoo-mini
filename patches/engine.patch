@@ -21240,7 +21240,7 @@ index 21e252e..91308de 100644
              d2d::log::info("The Seven Tombs: Tyrael's portal");
          } else if (heard.take_staff) {
 diff --git a/components/game/world_quests_act3.cpp b/components/game/world_quests_act3.cpp
-index cf71167..dc21607 100644
+index cf71167..c9c4cfa 100644
 --- a/components/game/world_quests_act3.cpp
 +++ b/components/game/world_quests_act3.cpp
 @@ -109,8 +109,9 @@ auto World::act3_said(int hc_idx, int message_string) -> void {
@@ -21265,6 +21265,15 @@ index cf71167..dc21607 100644
              const auto& altar = level->npcs[std::size_t(gidbinn_altar)];
              if (std::hypot(player.x - altar.x, player.y - altar.y) < 20 && d2d::rules::BladeQuest::kGuardian < int(game_data->monsters.types.size())) {
                  const int diff = character.header.active_difficulty();
+@@ -185,7 +188,7 @@ auto World::act3_update(std::uint32_t now_ms) -> void {
+                 blade.spawned = true; blade.guardian = fight.monsters.back().id;
+                 for (int i = 0; minion >= 0 && i < party; ++i) {
+                     auto fetish = make_monster(*game_data, minion, altar.x + float(i % 3) - 1, altar.y + float(i / 3), fight.rng, diff);
+-                    fetish.boss = d2d::rules::Boss::minion;
++                    make_boss(*game_data, fetish, d2d::rules::Boss::minion, {}, -1, 0, diff, fight.rng);
+                     fight.add_monster(std::move(fetish));
+                 }
+                 gidbinn_timer = 0;
 diff --git a/components/game/world_quests_act4.cpp b/components/game/world_quests_act4.cpp
 index f0df332..d6f4c5e 100644
 --- a/components/game/world_quests_act4.cpp
@@ -24286,7 +24295,7 @@ index 0000000..621ce72
 +}
 +}
 diff --git a/components/rules/uniques.hpp b/components/rules/uniques.hpp
-index 619e6e9..753b3d2 100644
+index 619e6e9..93aaf01 100644
 --- a/components/rules/uniques.hpp
 +++ b/components/rules/uniques.hpp
 @@ -235,9 +235,8 @@ struct BossStats {
@@ -24301,7 +24310,17 @@ index 619e6e9..753b3d2 100644
  // DifficultyLevels ChampionDamageBonus / UniqueDamageBonus (+0x34 / +0x30,
  // 90 / 75 / 66): the share of the champion and strong damage and to-hit
  // bonuses a difficulty keeps (FUN_005a0e80, FUN_005a17e0).
-@@ -286,6 +285,7 @@ inline BossStats boss_stats(const UMods& umods, const MonType& type, Boss kind,
+@@ -252,6 +251,9 @@ inline BossStats boss_stats(const UMods& umods, const MonType& type, Boss kind,
+         stats.exp_mult = 5;
+         stats.hp_pct = umods.constants[std::size_t(7 + difficulty_index)];
+     } else if (kind == Boss::minion) {
++        // LoD 1.14d: unique/superunique minions share the leader's +3 mlvl and 5x XP.
++        stats.level_add += 3;
++        stats.exp_mult = 5;
+         stats.hp_pct = umods.constants[std::size_t(1 + difficulty_index)];
+     }
+     // A champion's kind: 16 champion, or 36 ghostly .. 39 berserker (one
+@@ -286,6 +288,7 @@ inline BossStats boss_stats(const UMods& umods, const MonType& type, Boss kind,
          stats.tohit_pct += 300 * kBossBonus[std::size_t(difficulty_index)] / 100;
      }
      auto resist = [&](int id) {                                          // FUN_005a1370
