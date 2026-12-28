@@ -391,6 +391,10 @@ add_executable(d2-act5-interactions-test tests/act5_interactions.cpp src/disc_st
 target_link_libraries(d2-act5-interactions-test PRIVATE game)
 add_game_data_test(act5-interactions d2-act5-interactions-test)
 
+add_executable(d2-exp-rules-test tests/exp_rules.cpp)
+target_link_libraries(d2-exp-rules-test PRIVATE game)
+add_test(NAME experience-level-diff-rules COMMAND d2-exp-rules-test)
+
 add_executable(d2-acts14-combat-fixes-test tests/acts14_combat_fixes.cpp src/disc_stream.cpp)
 target_include_directories(d2-acts14-combat-fixes-test PRIVATE src)
 target_link_libraries(d2-acts14-combat-fixes-test PRIVATE game dcc)

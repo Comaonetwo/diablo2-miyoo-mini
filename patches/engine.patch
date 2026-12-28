@@ -21779,7 +21779,7 @@ index 24fe663..e4da48a 100644
  
  }  // namespace d2d::mpq
 diff --git a/components/rules/combat.hpp b/components/rules/combat.hpp
-index 8843530..51b5269 100644
+index 8843530..eb1be11 100644
 --- a/components/rules/combat.hpp
 +++ b/components/rules/combat.hpp
 @@ -39,6 +39,7 @@ using StatSum = std::array<std::int64_t, 512>;
@@ -22058,7 +22058,7 @@ index 8843530..51b5269 100644
  // FUN_0057b7d0), see chill_length. Poison (stats 57/58 = El min/max x 10,
  // 59 = Dur x 2, FUN_005a502b) is life per tick in 256ths less poison
  // resist, for its ticks less poison length reduction (the resist table at
-@@ -381,43 +451,74 @@ inline int chill_length(const Fighter& defender, int len) {
+@@ -381,52 +451,90 @@ inline int chill_length(const Fighter& defender, int len) {
  }
  // `physical` / `elemental` (fire, lightning, cold): the parts of `damage`
  // Bone Armor (22) and Cyclone Armor (25) absorb.
@@ -22144,6 +22144,9 @@ index 8843530..51b5269 100644
      return taken;
  }
  
+-// Experience for a kill: the monster's, less when the character outlevels
+-// it by more than 5 (81 / 62 / 43 / 24 % at 6..9 levels, 5 % from 10), or
+-// scaled by clvl / mlvl when the monster is more than 5 levels higher.
 +// Revived monsters retain their monster attack rolls/elements, while
 +// their victims use Target's resistance layout rather than a player's.
 +inline Blow pet_monster_blow(const MonStats& source, const Target& target, Rng& rng, bool missile=false) {
@@ -22155,9 +22158,29 @@ index 8843530..51b5269 100644
 +    blow.chill_ticks=taken.chill_ticks;return blow;
 +}
 +
- // Experience for a kill: the monster's, less when the character outlevels
- // it by more than 5 (81 / 62 / 43 / 24 % at 6..9 levels, 5 % from 10), or
- // scaled by clvl / mlvl when the monster is more than 5 levels higher.
++// Experience for a kill (LoD 1.10-1.14d X/256 brackets):
++// - clvl < 25: mlvl > clvl + 5 uses {225, 174, 92, 38, 5}/256 at +6..+10+;
++//   clvl > mlvl + 5 uses {207, 159, 110, 61, 13}/256 at -6..-10-.
++// - clvl >= 25: mlvl > clvl scales by clvl / mlvl (64-bit safe);
++//   clvl > mlvl + 5 uses {207, 159, 110, 61, 13}/256.
+ // ponytail: single player: the party share waits for a party; Experience.txt
+-// ExpRatio (past level 69) waits for later acts.
++// ExpRatio (past level 69) is handled separately.
+ inline std::int64_t kill_exp(int exp, int clvl, int mlvl) {
+-    static constexpr int kPenalty[5] = { 81, 62, 43, 24, 5 };
+-    if (clvl > mlvl + 5) return std::int64_t(exp) * kPenalty[std::min(clvl - mlvl - 6, 4)] / 100;
+-    if (mlvl > clvl + 5) return std::int64_t(exp) * clvl / mlvl;
++    static constexpr int kAboveLow[5] = { 225, 174, 92, 38, 5 };
++    static constexpr int kBelow[5] = { 207, 159, 110, 61, 13 };
++    if (clvl > mlvl + 5) return std::int64_t(exp) * kBelow[std::min(clvl - mlvl - 6, 4)] / 256;
++    if (clvl < 25) {
++        if (mlvl > clvl + 5) return std::int64_t(exp) * kAboveLow[std::min(mlvl - clvl - 6, 4)] / 256;
++        return exp;
++    }
++    if (mlvl > clvl) return std::int64_t(exp) * clvl / mlvl;
+     return exp;
+ }
+ 
 diff --git a/components/rules/cube.hpp b/components/rules/cube.hpp
 index a1ccbba..b882061 100644
 --- a/components/rules/cube.hpp
@@ -24502,6 +24525,21 @@ index b98303f..ebcb425 100644
    else rand(total). One found already (bit set in `game+0x1b24`) fails
    but for a quest item (Items `+0x12a`); FUN_00556530 sets the bit unless
    nolimit (flag 2).
+diff --git a/tests/test_combat.cpp b/tests/test_combat.cpp
+index df57a61..ec38ea1 100644
+--- a/tests/test_combat.cpp
++++ b/tests/test_combat.cpp
+@@ -19,8 +19,8 @@ using namespace d2d::rules;
+ int main() {
+     assert(hit_chance(100, 100, 1, 1) == 50);
+     assert(hit_chance(1000, 1, 5, 1) == 95 && hit_chance(10, 1000, 1, 1) == 5);
+-    assert(kill_exp(100, 1, 1) == 100 && kill_exp(100, 10, 1) == 24 && kill_exp(100, 20, 1) == 5);
+-    assert(kill_exp(100, 1, 10) == 10);
++    assert(kill_exp(100, 1, 1) == 100 && kill_exp(100, 10, 1) == 23 && kill_exp(100, 20, 1) == 5);
++    assert(kill_exp(100, 1, 10) == 14 && kill_exp(100, 1, 11) == 1);
+     // The fighter: weapon damage with enhanced damage and the strength
+     // bonus, attack rating, shield block, the rest straight from the sums.
+     Tables tables;
 diff --git a/tests/test_install.cpp b/tests/test_install.cpp
 index a09ce60..55380fd 100644
 --- a/tests/test_install.cpp
