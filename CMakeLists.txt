@@ -374,6 +374,11 @@ target_include_directories(d2-loot-labels-test PRIVATE src)
 target_compile_options(d2-loot-labels-test PRIVATE -UNDEBUG)
 add_test(NAME combat-loot-labels COMMAND d2-loot-labels-test)
 
+add_executable(d2-find-item-nodrop-test tests/find_item_nodrop.cpp src/disc_stream.cpp)
+target_include_directories(d2-find-item-nodrop-test PRIVATE src)
+target_link_libraries(d2-find-item-nodrop-test PRIVATE game dcc)
+add_game_data_test(find-item-nodrop d2-find-item-nodrop-test)
+
 add_executable(d2-combat-feedback-test tests/combat_feedback.cpp src/disc_stream.cpp)
 target_include_directories(d2-combat-feedback-test PRIVATE src)
 target_link_libraries(d2-combat-feedback-test PRIVATE game dcc)
