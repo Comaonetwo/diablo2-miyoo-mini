@@ -395,3 +395,7 @@ add_executable(d2-acts14-combat-fixes-test tests/acts14_combat_fixes.cpp src/dis
 target_include_directories(d2-acts14-combat-fixes-test PRIVATE src)
 target_link_libraries(d2-acts14-combat-fixes-test PRIVATE game dcc)
 add_game_data_test(acts14-combat-fixes d2-acts14-combat-fixes-test)
+
+add_executable(d2-unique-minion-test tests/unique_minion.cpp src/disc_stream.cpp)
+target_link_libraries(d2-unique-minion-test PRIVATE game)
+add_game_data_test(unique_minion d2-unique-minion-test)
