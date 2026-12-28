@@ -387,6 +387,10 @@ add_executable(d2-acts14-bugfixes-test tests/acts14_bugfixes.cpp src/disc_stream
 target_link_libraries(d2-acts14-bugfixes-test PRIVATE game)
 add_game_data_test(acts14-bugfixes d2-acts14-bugfixes-test)
 
+add_executable(d2-open-wounds-test tests/open_wounds.cpp src/disc_stream.cpp)
+target_link_libraries(d2-open-wounds-test PRIVATE game)
+add_game_data_test(open-wounds d2-open-wounds-test)
+
 add_executable(d2-act5-interactions-test tests/act5_interactions.cpp src/disc_stream.cpp)
 target_link_libraries(d2-act5-interactions-test PRIVATE game)
 add_game_data_test(act5-interactions d2-act5-interactions-test)
