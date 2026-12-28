@@ -387,6 +387,10 @@ add_executable(d2-heal-after-kill-test tests/heal_after_kill.cpp src/disc_stream
 target_link_libraries(d2-heal-after-kill-test PRIVATE game)
 add_game_data_test(heal-after-kill d2-heal-after-kill-test)
 
+add_executable(d2-heal-after-demon-kill-test tests/heal_after_demon_kill.cpp src/disc_stream.cpp)
+target_link_libraries(d2-heal-after-demon-kill-test PRIVATE game)
+add_game_data_test(heal-after-demon-kill d2-heal-after-demon-kill-test)
+
 add_executable(d2-act5-quest-fixes-test tests/act5_quest_fixes.cpp src/disc_stream.cpp)
 target_link_libraries(d2-act5-quest-fixes-test PRIVATE game)
 add_game_data_test(act5-quest-fixes d2-act5-quest-fixes-test)
