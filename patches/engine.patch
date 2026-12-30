@@ -12842,7 +12842,7 @@ index 764be6a..018823f 100644
  };
  
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..c28a4c6 100644
+index ae9b2af..5e7cc19 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -13630,18 +13630,20 @@ index ae9b2af..c28a4c6 100644
      }
  
  auto Fight::strike(std::uint32_t now_ms) -> void {
-@@ -776,11 +1107,27 @@ auto Fight::strike(std::uint32_t now_ms) -> void {
+@@ -776,11 +1107,29 @@ auto Fight::strike(std::uint32_t now_ms) -> void {
      }
  
  auto Fight::hit(std::uint32_t now_ms, float reach ) -> void {
 +        if(dead()||character.stats.get(d2d::d2s::kLife)<=0)return;
 +        const auto* hand_skill=game_data->skills.get(swing_skill);int hand=4;
++        const bool is_whirlwind=hand_skill&&hand_skill->srvdofunc==ServerDoFunction::kWhirlwind;
 +        if(dual_wield&&hand_skill){
-+            if(hand_skill->srvdofunc==ServerDoFunction::kWhirlwind){hand=whirl_hand;whirl_hand=9-whirl_hand;}
++            if(is_whirlwind){hand=whirl_hand;whirl_hand=9-whirl_hand;}
 +            else if(hand_skill->srvdofunc==ServerDoFunction::kDoubleSwing||hand_skill->srvdofunc==ServerDoFunction::kFrenzy||hand_skill->srvdofunc==ServerDoFunction::kDragonClaw)hand=seq_struck>0&&seq_struck%2==0?5:4;
 +        }
 +        const ActorScope attack_hand(active_attack_hand,hand);
-+        item_event(OnAttack,attack_mon,now_ms);
++        // LoD 1.14d: Whirlwind does not trigger Chance to Cast on Attack or Striking.
++        if(!is_whirlwind)item_event(OnAttack,attack_mon,now_ms);
 +        const auto& attack_art=player_anim(swing_mode());std::string weapon_class=attack_art.name.size()>=7?attack_art.name.substr(4):"hth";for(auto& c:weapon_class)c=char(std::tolower(static_cast<unsigned char>(c)));
 +        const auto action=hand_skill?(hand_skill->action_sound?hand_skill->action_sound:hand_skill->action_sound_alt[weapon_class.starts_with("2")?1:0]):0;
 +        if(action)cues.cue(action,now_ms,player.x,player.y);
@@ -13660,7 +13662,7 @@ index ae9b2af..c28a4c6 100644
          const auto* skill = game_data->skills.get(swing_skill);
          const bool charging = skill && skill->srvstfunc == ServerStartFunction::kChargeUp, finishing = finisher(skill);
          std::erase_if(charges, [&](const Charge& charge) { return now_ms >= charge.until; });
-@@ -792,13 +1139,21 @@ auto Fight::hit(std::uint32_t now_ms, float reach ) -> void {
+@@ -792,13 +1141,21 @@ auto Fight::hit(std::uint32_t now_ms, float reach ) -> void {
          // mana stolen.
          if (skill && skill->srvdofunc == ServerDoFunction::kHunger) {
              const int lvl = skill_level ? skill_level(skill->id) : 1;
@@ -13672,7 +13674,7 @@ index ae9b2af..c28a4c6 100644
          const auto target = std::size_t(attack_mon);
          const auto blow = d2d::rules::player_blow(fighter, target_of(target), int(character.stats.get(d2d::d2s::kLevel)), rng, current_swing);
 +        if(blow.hit&&!blow.blocked){
-+            item_event(OnHit,int(target),now_ms);
++            if(!is_whirlwind)item_event(OnHit,int(target),now_ms);
 +            const d2d::d2s::Item* weapon=nullptr;for(const auto& item:character.items)if(item.location==d2d::d2s::item_location::kEquipped&&item.slot==active_attack_hand&&!d2d::rules::broken(item)){weapon=&item;break;}const auto info=weapon?game_data->rules.item_info.find(weapon->code):game_data->rules.item_info.end();
 +            const auto type=info==game_data->rules.item_info.end()?std::string():info->second.type;
 +            const char* impact=!weapon?"impact_punch_1":d2d::rules::type_is(game_data->rules,type,"blun")?"impact_blunt_1":d2d::rules::type_is(game_data->rules,type,"spea")||d2d::rules::type_is(game_data->rules,type,"dagg")||d2d::rules::type_is(game_data->rules,type,"jave")?"impact_blade_thrust_1":"impact_blade_swing_1";
@@ -13683,7 +13685,7 @@ index ae9b2af..c28a4c6 100644
          if (blow.hit && charging) charge(*skill, now_ms);
          if (blow.hit && finishing) release(target, now_ms);
          if (blow.hit && skill && skill->srvdofunc == ServerDoFunction::kDragonTail) dragon_tail(*skill, target, blow.phys, now_ms);
-@@ -867,14 +1222,18 @@ auto Fight::strike_bolts(const d2d::rules::Skill& skill, std::size_t monster_ind
+@@ -867,14 +1224,18 @@ auto Fight::strike_bolts(const d2d::rules::Skill& skill, std::size_t monster_ind
  auto Fight::corpse_blast(const d2d::rules::Skill& skill, int lvl, std::size_t corpse_index, std::uint32_t now_ms) -> void {
          auto& corpse = monsters[corpse_index];
          corpse.corpse_used = true;
@@ -13703,7 +13705,7 @@ index ae9b2af..c28a4c6 100644
                  land(j, blow, true, now_ms);
              }
      }
-@@ -892,8 +1251,9 @@ auto Fight::player_caster(int skill) const -> Caster {
+@@ -892,8 +1253,9 @@ auto Fight::player_caster(int skill) const -> Caster {
      }
  
  auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Caster& caster) -> void {
@@ -13714,7 +13716,7 @@ index ae9b2af..c28a4c6 100644
          const auto damage = d2d::rules::missile_damage(game_data->skills, skill, env, lvl);
          auto within = [&](float x, float y, int radius, auto&& each) {
              for (std::size_t j = 0; j < monsters.size(); ++j)
-@@ -905,27 +1265,57 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
+@@ -905,27 +1267,57 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
                      const auto monster_index = std::size_t(caster.target);
                      auto blow = d2d::rules::missile_blow(damage, target_of(monster_index), pierce(), rng);
                      blow.knockback = int(rng(100)) < calc(skill, skill.calc[0], lvl);
@@ -13777,7 +13779,7 @@ index ae9b2af..c28a4c6 100644
                      if (const auto found = game_data->missiles.find(skill.srvmissilea); found != game_data->missiles.end())
                          launch(found->second, skill, lvl, corpse.unit.x, corpse.unit.y, 0, 0, found->second.range, now_ms);
                      break;
-@@ -934,6 +1324,14 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
+@@ -934,6 +1326,14 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
                  break;
              }
              case ServerDoFunction::kTeleport: case ServerDoFunction::kLeap: case ServerDoFunction::kDragonFlight: {
@@ -13792,7 +13794,7 @@ index ae9b2af..c28a4c6 100644
                  // Teleport; Dragon Flight (start 12, FUN_005c9030: a target
                  // within aurarange, out of town; do 52, FUN_005d7850: the
                  // flight to the free spot nearest it at once, FUN_00554ea0,
-@@ -974,7 +1372,12 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
+@@ -974,7 +1374,12 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
                      player.path.clear(); player.walking = false;
                      break;
                  }
@@ -13806,7 +13808,7 @@ index ae9b2af..c28a4c6 100644
                  player.x = target_x; player.y = target_y;
                  player.path.clear(); player.walking = false;
                  player.goal_x = target_x; player.goal_y = target_y;
-@@ -1029,17 +1432,29 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
+@@ -1029,17 +1434,29 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
                  auto put = [&](std::size_t monster_index) {
                      auto& monster = monsters[monster_index];
                      // Confuse (FUN_005c3d50): evil, hostile, alive, and FUN_0056e2f0's test.
@@ -13842,7 +13844,7 @@ index ae9b2af..c28a4c6 100644
                          lure.align = 1;
                          within(lure.unit.x, lure.unit.y, calc(skill, skill.aurarange, lvl), [&](std::size_t index) { if (!monsters[index].align) set(monsters[index], 2, lure.id); });
                      }
-@@ -1048,31 +1463,28 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
+@@ -1048,31 +1465,28 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
                  }
                  break;
              }
@@ -13895,7 +13897,7 @@ index ae9b2af..c28a4c6 100644
              // Find Potion (do 69, FUN_005d81c0) / Find Item (72, FUN_005d8780):
              // a corpse not yet searched (state 0x76), at calc1 %: a potion
              // (FUN_005d8100), or the monster's treasure again (FUN_005a8000,
-@@ -1085,7 +1497,8 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
+@@ -1085,7 +1499,8 @@ auto Fight::spot(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
                  auto& corpse = monsters[std::size_t(corpse_index)];
                  corpse.corpse_used = true;
                  if (int(rng(100)) >= calc(skill, skill.calc[0], lvl)) break;
@@ -13905,7 +13907,7 @@ index ae9b2af..c28a4c6 100644
                  const std::string code = d2d::rules::find_potion(level ? level->id : 1, game_difficulty, int(rng(100)), skill.par[2], skill.par[3]);
                  loot.put({ code, 2, 0 }, corpse.unit.x, corpse.unit.y, corpse.stats.level, spawning.game, now_ms);
                  break;
-@@ -1103,6 +1516,10 @@ auto Fight::skill_element(d2d::rules::Fighter& fighter, const d2d::rules::Skill&
+@@ -1103,6 +1518,10 @@ auto Fight::skill_element(d2d::rules::Fighter& fighter, const d2d::rules::Skill&
          const std::int64_t elo = d2d::rules::elem_damage(game_data->skills, skill, env, lvl, false, 0, true),
                             ehi = d2d::rules::elem_damage(game_data->skills, skill, env, lvl, true, 0, true);
          if (skill.etype == 3) {                                  // poison: 256ths a tick over its length
@@ -13916,7 +13918,7 @@ index ae9b2af..c28a4c6 100644
              low += int(elo * std::max(len, 1) >> 8); high += int(ehi * std::max(len, 1) >> 8);
              fighter.poison_len = std::max(fighter.poison_len, len);
              return;
-@@ -1123,13 +1540,42 @@ auto Fight::self_state(const d2d::rules::Skill& skill, std::uint32_t now_ms) ->
+@@ -1123,13 +1542,42 @@ auto Fight::self_state(const d2d::rules::Skill& skill, std::uint32_t now_ms) ->
          self_states.push_back({ skill.id, lvl, until });
      }
  
@@ -13961,7 +13963,7 @@ index ae9b2af..c28a4c6 100644
          if (skill.srvdofunc == ServerDoFunction::kCloakOfShadows)
              for (auto& monster : monsters)
                  if (monster.targetable() && std::hypot(monster.unit.x - player.x, monster.unit.y - player.y) * 5 <= float(calc(skill, skill.aurarange, lvl)))
-@@ -1142,30 +1588,85 @@ auto Fight::state_of(std::string_view name) const -> const SelfState* {
+@@ -1142,30 +1590,85 @@ auto Fight::state_of(std::string_view name) const -> const SelfState* {
          return nullptr;
      }
  
@@ -14070,7 +14072,7 @@ index ae9b2af..c28a4c6 100644
  
  auto Fight::buff_events(Foe& foe, std::uint32_t now_ms) -> void {
          // Frozen Armor (event 2, FUN_005cac50, damagedinmelee): calc1 frames'
-@@ -1177,8 +1678,7 @@ auto Fight::buff_events(Foe& foe, std::uint32_t now_ms) -> void {
+@@ -1177,8 +1680,7 @@ auto Fight::buff_events(Foe& foe, std::uint32_t now_ms) -> void {
              if (const auto* frozen_armor = state_of("frozenarmor"); frozen_armor && std::ranges::contains(foe.damaged_by, monster)) {
                  const auto* skill = game_data->skills.get(frozen_armor->skill);
                  const int frames = std::max(calc(*skill, skill->calc[0], frozen_armor->level), 1);
@@ -14080,7 +14082,7 @@ index ae9b2af..c28a4c6 100644
              }
              if (const auto* shiver_armor = state_of("shiverarmor")) {
                  const auto* skill = game_data->skills.get(shiver_armor->skill);
-@@ -1203,15 +1703,22 @@ auto Fight::return_fire(const Foe& foe, std::uint32_t now_ms) -> void {
+@@ -1203,15 +1705,22 @@ auto Fight::return_fire(const Foe& foe, std::uint32_t now_ms) -> void {
              }
      }
  
@@ -14108,7 +14110,7 @@ index ae9b2af..c28a4c6 100644
          }
      }
  
-@@ -1224,12 +1731,12 @@ auto Fight::buff_tick(std::uint32_t now_ms) -> void {
+@@ -1224,12 +1733,12 @@ auto Fight::buff_tick(std::uint32_t now_ms) -> void {
          }
          // Armageddon / Hurricane (do 124, FUN_005c8190: the state and its
          // timer event, FUN_005417d0(5, ...)): Armageddon drops its control
@@ -14126,7 +14128,7 @@ index ae9b2af..c28a4c6 100644
              const auto* skill = game_data->skills.get(armageddon->skill);
              if (const auto found = game_data->missiles.find(skill->srvmissilea); found != game_data->missiles.end()) {
                  const int radius = std::max(calc(*skill, skill->aurarange, armageddon->level), 1);
-@@ -1237,7 +1744,7 @@ auto Fight::buff_tick(std::uint32_t now_ms) -> void {
+@@ -1237,7 +1746,7 @@ auto Fight::buff_tick(std::uint32_t now_ms) -> void {
                         0, 0, found->second.range, now_ms);
              }
          }
@@ -14135,7 +14137,7 @@ index ae9b2af..c28a4c6 100644
              const auto* skill = game_data->skills.get(state->skill);
              const auto damage = d2d::rules::missile_damage(game_data->skills, *skill, calc_env(), state->level);
              const int radius = std::max(calc(*skill, skill->aurarange, state->level), 1);
-@@ -1250,7 +1757,6 @@ auto Fight::buff_tick(std::uint32_t now_ms) -> void {
+@@ -1250,7 +1759,6 @@ auto Fight::buff_tick(std::uint32_t now_ms) -> void {
              blade_next = now_ms + std::uint32_t(std::max(calc(*skill, skill->perdelay_calc, state->level), 1)) * 40;
              blade_shield(*skill, state->level, player.x, player.y, player_combat, true, now_ms);
          }
@@ -14143,7 +14145,7 @@ index ae9b2af..c28a4c6 100644
          // Thunder Storm (do 29, FUN_005ca4d0): a periodic skill (stats 0x15e /
          // 0x15f), every perdelay frames while its state lasts. The bolt
          // (srvmissilea, hit at once: FUN_005adf10) goes at the monster within
-@@ -1278,8 +1784,16 @@ auto Fight::buff_tick(std::uint32_t now_ms) -> void {
+@@ -1278,8 +1786,16 @@ auto Fight::buff_tick(std::uint32_t now_ms) -> void {
  auto Fight::monster_states(std::uint32_t now_ms) -> void {
          for (auto& monster : monsters) {
              monster.dmg_pct = monster.speed_pct = monster.reflect_pct = monster.anim_pct = 0;
@@ -14161,7 +14163,7 @@ index ae9b2af..c28a4c6 100644
              for (auto* effect : { &monster.curse, &monster.cry, &monster.frenzy }) {
                  if (effect->skill < 0) continue;
                  if (now_ms >= effect->until) { end_state(*game_data, monster, *effect); continue; }
-@@ -1288,8 +1802,7 @@ auto Fight::monster_states(std::uint32_t now_ms) -> void {
+@@ -1288,8 +1804,7 @@ auto Fight::monster_states(std::uint32_t now_ms) -> void {
                  for (std::size_t aura_stat = 0; aura_stat < skill->aurastat.size(); ++aura_stat) {
                      if (skill->aurastat[aura_stat] == 25) monster.dmg_pct += calc(*skill, skill->aura_calc[aura_stat], effect->level);
                      if (skill->aurastat[aura_stat] == 67) monster.speed_pct += calc(*skill, skill->aura_calc[aura_stat], effect->level);
@@ -14171,7 +14173,7 @@ index ae9b2af..c28a4c6 100644
                  }
                  const auto& targets = skill->auratarget;
                  if (targets == "ironmaiden") monster.reflect_pct += calc(*skill, skill->calc[0], effect->level);
-@@ -1297,6 +1810,8 @@ auto Fight::monster_states(std::uint32_t now_ms) -> void {
+@@ -1297,6 +1812,8 @@ auto Fight::monster_states(std::uint32_t now_ms) -> void {
                  if (targets == "conversion") monster.align = 2;
                  if (targets == "confuse" || targets == "attract") monster.align = 1;
              }
@@ -14180,7 +14182,7 @@ index ae9b2af..c28a4c6 100644
              if (monster.set_kind && now_ms >= monster.set_until) monster.set_kind = 0;   // event 10 (0x5a7f70 -> FUN_00573120)
          }
      }
-@@ -1305,22 +1820,27 @@ auto Fight::charge(const d2d::rules::Skill& skill, std::uint32_t now_ms) -> void
+@@ -1305,22 +1822,27 @@ auto Fight::charge(const d2d::rules::Skill& skill, std::uint32_t now_ms) -> void
  
  // A charge on `held` (the player's, or a Shadow's), at most 3, auralen on.
  auto Fight::charge(std::vector<Charge>& held, const d2d::rules::Skill& skill, int lvl, std::uint32_t now_ms) -> void {
@@ -14211,7 +14213,7 @@ index ae9b2af..c28a4c6 100644
              fighter.life_steal += bonus.life_steal;
              fighter.mana_steal += bonus.mana_steal;
              if (bonus.etype >= 0 && bonus.etype < 5) {
-@@ -1339,12 +1859,14 @@ auto Fight::row_damage(const GameData::MissileInfo& missile_info, int lvl) -> d2
+@@ -1339,12 +1861,14 @@ auto Fight::row_damage(const GameData::MissileInfo& missile_info, int lvl) -> d2
  
  auto Fight::release(std::vector<Charge>& held, std::size_t monster_index, std::uint32_t now_ms, bool player_levels) -> void {
          const float target_x = monsters[monster_index].unit.x, target_y = monsters[monster_index].unit.y;
@@ -14227,7 +14229,7 @@ index ae9b2af..c28a4c6 100644
              const int count = std::clamp(charge.count, 1, 3);
              for (int k = skill->prgstack ? 1 : count; k <= count; ++k) prg(*skill, skill->prgfunc[std::size_t(k - 1)], k, lvl, target_x, target_y, now_ms);
          }
-@@ -1352,7 +1874,7 @@ auto Fight::release(std::vector<Charge>& held, std::size_t monster_index, std::u
+@@ -1352,7 +1876,7 @@ auto Fight::release(std::vector<Charge>& held, std::size_t monster_index, std::u
  
  auto Fight::prg(const d2d::rules::Skill& skill, ServerDoFunction func, int count, int lvl, float target_x, float target_y, std::uint32_t now_ms) -> void {
          if (int(func) <= 0) return;
@@ -14236,7 +14238,7 @@ index ae9b2af..c28a4c6 100644
          const auto& mname = count <= 1 ? skill.srvmissilea : count == 2 ? skill.srvmissileb : skill.srvmissilec;
          const auto mit = game_data->missiles.find(mname);
          const GameData::MissileInfo* missile_info = mit == game_data->missiles.end() ? nullptr : &mit->second;
-@@ -1361,16 +1883,16 @@ auto Fight::prg(const d2d::rules::Skill& skill, ServerDoFunction func, int count
+@@ -1361,16 +1885,16 @@ auto Fight::prg(const d2d::rules::Skill& skill, ServerDoFunction func, int count
          if (func == ServerDoFunction::kReleaseAreaHit) {
              d2d::rules::MissileDamage damage = d2d::rules::missile_damage(game_data->skills, skill, env, lvl);
              damage.srcdam = 0;
@@ -14256,7 +14258,7 @@ index ae9b2af..c28a4c6 100644
                  missiles.push_back(missile);
                  return missiles.size() - 1;
              };
-@@ -1383,8 +1905,9 @@ auto Fight::prg(const d2d::rules::Skill& skill, ServerDoFunction func, int count
+@@ -1383,8 +1907,9 @@ auto Fight::prg(const d2d::rules::Skill& skill, ServerDoFunction func, int count
                      missiles[put(target_x, target_y, std::cos(angle) * speed, std::sin(angle) * speed, range)].struck = shared;
                  }
              } else {
@@ -14267,7 +14269,7 @@ index ae9b2af..c28a4c6 100644
                      if (offset_x * offset_x + offset_y * offset_y > radius * radius) continue;
                      const float x = target_x + float(offset_x) / 5, y = target_y + float(offset_y) / 5;
                      if (!level->blocked(x, y, 0x04)) put(x, y, 0, 0, missile_info->range + missile_info->lev_range * lvl);
-@@ -1424,16 +1947,18 @@ auto Fight::prg(const d2d::rules::Skill& skill, ServerDoFunction func, int count
+@@ -1424,16 +1949,18 @@ auto Fight::prg(const d2d::rules::Skill& skill, ServerDoFunction func, int count
          d2d::log::info("not implemented: {}'s release srvprgfunc {} ({} charges)", skill.name, int(func), count);
      }
  
@@ -14296,7 +14298,7 @@ index ae9b2af..c28a4c6 100644
          }
      }
  
-@@ -1442,8 +1967,15 @@ auto Fight::boss_events(std::span<Foe> foes, std::uint32_t now_ms) -> void {
+@@ -1442,8 +1969,15 @@ auto Fight::boss_events(std::span<Foe> foes, std::uint32_t now_ms) -> void {
          for (auto& monster : monsters) {
              const bool boss = monster.boss == Boss::unique || monster.boss == Boss::superunique;
              const auto has = [&](int id) { return boss && std::ranges::contains(monster.mods, id); };
@@ -14314,7 +14316,7 @@ index ae9b2af..c28a4c6 100644
              const int mlvl = std::max(monster.stats.level, 1);
              // Scarab (FUN_005a2eb0 / FUN_005a2ee0): into GH or DT, 2 frames on,
              // 8 buglightning (4 ways x 2) at its level, steered as lightning enchanted's.
-@@ -1455,8 +1987,7 @@ auto Fight::boss_events(std::span<Foe> foes, std::uint32_t now_ms) -> void {
+@@ -1455,8 +1989,7 @@ auto Fight::boss_events(std::span<Foe> foes, std::uint32_t now_ms) -> void {
                  const auto ring = std::make_shared<std::vector<int>>();
                  for (const auto& [dir_x, dir_y] : kCompass)
                      for (int k = 0; k < 2; ++k) {
@@ -14324,7 +14326,7 @@ index ae9b2af..c28a4c6 100644
                      }
              }
              if (monster.alive()) {
-@@ -1466,8 +1997,7 @@ auto Fight::boss_events(std::span<Foe> foes, std::uint32_t now_ms) -> void {
+@@ -1466,8 +1999,7 @@ auto Fight::boss_events(std::span<Foe> foes, std::uint32_t now_ms) -> void {
                      const auto ring = std::make_shared<std::vector<int>>();
                      for (const auto& [dir_x, dir_y] : kCompass)
                          for (int k = 0; k < 2; ++k) {
@@ -14334,7 +14336,7 @@ index ae9b2af..c28a4c6 100644
                          }
                  }
              } else if ((boss || mummy) && !monster.fx_done) {
-@@ -1494,7 +2024,7 @@ auto Fight::boss_events(std::span<Foe> foes, std::uint32_t now_ms) -> void {
+@@ -1494,7 +2026,7 @@ auto Fight::boss_events(std::span<Foe> foes, std::uint32_t now_ms) -> void {
          }
      }
  
@@ -14343,7 +14345,7 @@ index ae9b2af..c28a4c6 100644
          const auto found = game_data->missiles.find(name);
          if (found == game_data->missiles.end()) return;
          const auto& missile_info = found->second;
-@@ -1503,13 +2033,21 @@ auto Fight::boss_missile(const Monster& monster, const char* name, float dx, flo
+@@ -1503,13 +2035,21 @@ auto Fight::boss_missile(const Monster& monster, const char* name, float dx, flo
          d2d::rules::MonStats stats;
          stats.level = monster.stats.level;
          stats.to_hit = 1 << 20;                                     // ToHit 0: always hits
@@ -14369,7 +14371,7 @@ index ae9b2af..c28a4c6 100644
          pending.push_back(std::move(x));
      }
  
-@@ -1521,8 +2059,8 @@ auto Fight::fire_blast(const Monster& monster, std::span<Foe> foes, std::uint32_
+@@ -1521,8 +2061,8 @@ auto Fight::fire_blast(const Monster& monster, std::span<Foe> foes, std::uint32_
              if (!foe.alive || std::hypot(foe.x - monster.unit.x, foe.y - monster.unit.y) > radius) continue;
              d2d::rules::Taken taken;
              taken.hit = true;
@@ -14380,7 +14382,7 @@ index ae9b2af..c28a4c6 100644
          }
          if (const auto found = game_data->missiles.find("monstercorpseexplode"); found != game_data->missiles.end()) {
              Missile x{ &found->second, monster.unit.x, monster.unit.y, 0, 0, 0, now_ms, now_ms + std::uint32_t(std::max(found->second.range, 1)) * 40, {} };
-@@ -1532,15 +2070,65 @@ auto Fight::fire_blast(const Monster& monster, std::span<Foe> foes, std::uint32_
+@@ -1532,15 +2072,65 @@ auto Fight::fire_blast(const Monster& monster, std::span<Foe> foes, std::uint32_
          d2d::log::info("{} explodes ({} fire, {} physical)", monster.npc.name, pts, pts);
      }
  
@@ -14447,7 +14449,7 @@ index ae9b2af..c28a4c6 100644
          exp += exp * int(psum[d2d::d2s::kAddExperience]) / 100;                   // item_addexperience (the experience shrine)
          const int levels_gained = d2d::rules::gain_exp(character.stats, exp, game_data->exp_next, game_data->class_gains[save_class]);
          d2d::log::info("killed {} (+{} exp){}", monster.npc.name, exp, levels_gained ? std::format(", level {}", character.stats.get(d2d::d2s::kLevel)) : "");
-@@ -1551,7 +2139,26 @@ auto Fight::killed(std::size_t monster_index, std::uint32_t now_ms, bool credit)
+@@ -1551,7 +2141,26 @@ auto Fight::killed(std::size_t monster_index, std::uint32_t now_ms, bool credit)
              // Sounds.txt 7, cursor_level_up, not placed (FUN_004cb9c0).
              cues.cue(d2d::rules::sound_ids::kCursorLevelUp, now_ms, player.x, player.y);
          }
@@ -14475,7 +14477,7 @@ index ae9b2af..c28a4c6 100644
          kills.push_back({ monster.type, monster.unit.x, monster.unit.y, monster.stats.level, monster.super, monster.id });
      }
  
-@@ -1579,6 +2186,11 @@ auto Fight::merc_fighter() const -> d2d::rules::Fighter {
+@@ -1579,6 +2188,11 @@ auto Fight::merc_fighter() const -> d2d::rules::Fighter {
          //   0x167; no other merc can hold one).
          const auto gear = merc_gear();
          auto sum = gear.sum;
@@ -14487,7 +14489,7 @@ index ae9b2af..c28a4c6 100644
          const auto& weapon_sum = gear.weapon_sum;
          const Item *weapon = gear.weapon, *shield = gear.shield;
          const std::int64_t item_def = gear.item_def, per_level = gear.per_level;
-@@ -1595,13 +2207,9 @@ auto Fight::merc_fighter() const -> d2d::rules::Fighter {
+@@ -1595,13 +2209,9 @@ auto Fight::merc_fighter() const -> d2d::rules::Fighter {
          d2d::rules::ClassGains gains;
          gains.to_hit = 35;                                                // make_fighter's (dex - 7) x 5: a monster's dex x 5
          std::int64_t defense = merc_st.def + item_def + sum[kArmorClass] + per_level * merc_st.level / 8 + stats.values[kDex] / 4;
@@ -14504,7 +14506,7 @@ index ae9b2af..c28a4c6 100644
          const int difficulty = std::clamp(character.header.active_difficulty(), 0, 2);
          const auto penalty = character.header.expansion() ? game_data->resist_penalty[std::size_t(difficulty)] : std::array<std::int64_t, 3>{ 0, -20, -50 }[std::size_t(difficulty)];
          std::array<int, 4> res{};
-@@ -1613,6 +2221,10 @@ auto Fight::merc_fighter() const -> d2d::rules::Fighter {
+@@ -1613,6 +2223,10 @@ auto Fight::merc_fighter() const -> d2d::rules::Fighter {
          if (const auto found = shield && merc_npc && merc_npc->hc_idx != 0x167 ? game_data->rules.item_base.find(shield->code) : game_data->rules.item_base.end();
              found != game_data->rules.item_base.end())
              fighter.block = int(std::clamp<std::int64_t>(found->second.block + sum[kToBlock], 0, 75));
@@ -14515,7 +14517,7 @@ index ae9b2af..c28a4c6 100644
          return fighter;
      }
  
-@@ -1623,22 +2235,19 @@ auto Fight::merc_gear() const -> MercGear {
+@@ -1623,22 +2237,19 @@ auto Fight::merc_gear() const -> MercGear {
              for (const auto& prop : props) if (prop.stat >= 0 && std::size_t(prop.stat) < into.size()) into[std::size_t(prop.stat)] += prop.value;
          };
          for (const auto& item : character.merc_items) {
@@ -14542,7 +14544,7 @@ index ae9b2af..c28a4c6 100644
          }
          if (gear.weapon) {
              add(gear.weapon_sum, gear.weapon->props);
-@@ -1664,7 +2273,7 @@ auto Fight::merc_max_life() const -> int {
+@@ -1664,7 +2275,7 @@ auto Fight::merc_max_life() const -> int {
          // row); its items' mana goes nowhere (d2d keeps no merc mana).
          const auto gear = merc_gear();
          return int(std::max<std::int64_t>(merc_st.life + gear.sum[d2d::d2s::kMaxLife] + gear.sum[216] * merc_st.level / 8
@@ -14551,7 +14553,7 @@ index ae9b2af..c28a4c6 100644
      }
  
  // A think's move as a path by its type (FUN_00649970) from subtile
-@@ -1728,32 +2337,35 @@ bool shadow_may_have(const d2d::rules::Skill* skill, const d2d::rules::MonType&
+@@ -1728,32 +2339,35 @@ bool shadow_may_have(const d2d::rules::Skill* skill, const d2d::rules::MonType&
  }  // namespace
  
  auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, bool town) -> void {
@@ -14591,7 +14593,7 @@ index ae9b2af..c28a4c6 100644
                  }
              }
              if (now_ms < merc->mode_until) return;
-@@ -1761,17 +2373,18 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
+@@ -1761,17 +2375,18 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
              set("NU");
              merc->next_act = now_ms;
          }
@@ -14613,7 +14615,7 @@ index ae9b2af..c28a4c6 100644
                  }
                  else {
                  const float dx = target.unit.x - unit.x, dy = target.unit.y - unit.y, distance = std::max(std::hypot(dx, dy), 0.01f);
-@@ -1781,14 +2394,14 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
+@@ -1781,14 +2396,14 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
                      Missile missile{ &missile_info, unit.x, unit.y, dx / distance * speed, dy / distance * speed, direction32(dx, dy), now_ms, now_ms + std::uint32_t(missile_info.range) * 40, {} };
                      missile.to = { target.unit.x, target.unit.y };
                      const auto fighter = merc_fighter();                    // its bow's damage and attack rating with its gear
@@ -14630,7 +14632,7 @@ index ae9b2af..c28a4c6 100644
                  }
                  }
              }
-@@ -1807,7 +2420,7 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
+@@ -1807,7 +2422,7 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
          }
          if (merc->mode == "WL" || merc->mode == "RN") {                    // velocitypercent: the move's pace
              const int velocity = type_info ? (merc->mode == "RN" ? type_info->run : type_info->velocity) : 6;
@@ -14639,7 +14641,7 @@ index ae9b2af..c28a4c6 100644
              set("NU");
              merc_chase = false;
              merc->next_act = now_ms;                                      // a walk's end thinks at once (FUN_005a8030)
-@@ -1912,7 +2525,7 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
+@@ -1912,7 +2527,7 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
              for (std::size_t k = 0; k < merc_ids.size(); ++k) {
                  const auto* skill = game_data->skills.get(merc_ids[k]);
                  fight_view.aura[k] = skill && skill->aura;
@@ -14648,7 +14650,7 @@ index ae9b2af..c28a4c6 100644
              }
              auto move = [&](int kind, int x, int y) {
                  if (kind == 2) {                                      // FUN_005ded00: a run at the foe
-@@ -1961,6 +2574,7 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
+@@ -1961,6 +2576,7 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
      }
  
  auto Fight::player_modes(bool held, std::uint32_t now_ms, float elapsed) -> bool {
@@ -14656,7 +14658,7 @@ index ae9b2af..c28a4c6 100644
          if (dead()) {
              if (pmode == kModeDT && now_ms >= pmode_until) set_pmode(kModeDD, now_ms);
              return pmode == kModeDD;
-@@ -1983,7 +2597,7 @@ auto Fight::player_modes(bool held, std::uint32_t now_ms, float elapsed) -> bool
+@@ -1983,7 +2599,7 @@ auto Fight::player_modes(bool held, std::uint32_t now_ms, float elapsed) -> bool
                  if (!held) attack_mon = -1;
              }
          } else if (pmode == kModeSC) {                       // a self cast: its state on the action frame
@@ -14665,7 +14667,7 @@ index ae9b2af..c28a4c6 100644
                  pstruck = true;
                  if (const auto* skill = game_data->skills.get(swing_skill); skill && skill->srvdofunc == ServerDoFunction::kBookOrScroll) {
                      portal_due = true;                         // Town Portal (FUN_005bf3d0): the World opens it
-@@ -1993,7 +2607,14 @@ auto Fight::player_modes(bool held, std::uint32_t now_ms, float elapsed) -> bool
+@@ -1993,7 +2609,14 @@ auto Fight::player_modes(bool held, std::uint32_t now_ms, float elapsed) -> bool
                      spot(*skill, now_ms);
                  } else if (skill && summon_skill(*skill)) {
                      summon(*skill, now_ms);
@@ -14680,7 +14682,7 @@ index ae9b2af..c28a4c6 100644
                      start_state(*skill, skill_level ? skill_level(skill->id) : 1, now_ms);
                  }
              }
-@@ -2001,20 +2622,31 @@ auto Fight::player_modes(bool held, std::uint32_t now_ms, float elapsed) -> bool
+@@ -2001,20 +2624,31 @@ auto Fight::player_modes(bool held, std::uint32_t now_ms, float elapsed) -> bool
          } else if ((pmode == kModeGH || pmode == kModeBL) && now_ms >= pmode_until) {
              pmode = -1; player.mode_ms = now_ms;
          }
@@ -14715,7 +14717,7 @@ index ae9b2af..c28a4c6 100644
          player.x = next_x; player.y = next_y;
      }
  
-@@ -2042,8 +2674,9 @@ auto Fight::move_event(const d2d::rules::Skill& skill, std::uint32_t now_ms) ->
+@@ -2042,8 +2676,9 @@ auto Fight::move_event(const d2d::rules::Skill& skill, std::uint32_t now_ms) ->
              const auto frame_index = seq_at(now_ms);
              const auto run_end = std::size_t(std::ranges::find_if(seq, [](const auto& frame) { return frame.mode != kModeRN; }) - seq.begin());
              if (frame_index < run_end) {                               // running: in reach, on to the attack frames
@@ -14727,7 +14729,7 @@ index ae9b2af..c28a4c6 100644
                      seq_loop = false;
                      smove.active = false;
                      player.mode_ms = now_ms - std::uint32_t(run_end) * seq_frame_ms;
-@@ -2094,11 +2727,11 @@ auto Fight::ammo_index() const -> int {
+@@ -2094,11 +2729,11 @@ auto Fight::ammo_index() const -> int {
              return found != tables.item_info.end() ? found->second.type : std::string{};
          };
          auto bow = [&](int index) { return d2d::rules::type_is(tables, type_of(index), "bow") || d2d::rules::type_is(tables, type_of(index), "xbow"); };
@@ -14742,7 +14744,7 @@ index ae9b2af..c28a4c6 100644
          return found >= 0 && character.items[std::size_t(found)].quantity > 0 ? found : -1;
      }
  
-@@ -2142,7 +2775,7 @@ auto Fight::out_of_ammo(std::size_t index) -> void {
+@@ -2142,7 +2777,7 @@ auto Fight::out_of_ammo(std::size_t index) -> void {
          auto& item = character.items[index];
          item.quantity = 0;
          const auto info = game_data->rules.item_info.find(item.code);
@@ -14751,7 +14753,7 @@ index ae9b2af..c28a4c6 100644
              item.flags |= 0x100u;
              item.durability = 0;
              return;
-@@ -2162,23 +2795,23 @@ auto Fight::wear(std::size_t index) -> void {
+@@ -2162,23 +2797,23 @@ auto Fight::wear(std::size_t index) -> void {
          const auto info = tables.item_info.find(item.code);
          if (info == tables.item_info.end()) return;
          const bool armor = d2d::rules::type_is(tables, info->second.type, "armo"), weapon = d2d::rules::type_is(tables, info->second.type, "weap");
@@ -14780,7 +14782,7 @@ index ae9b2af..c28a4c6 100644
      }
  
  auto Fight::wear_armor() -> void {
-@@ -2212,7 +2845,7 @@ auto Fight::impale_wear(const d2d::rules::Skill& skill) -> void {
+@@ -2212,7 +2847,7 @@ auto Fight::impale_wear(const d2d::rules::Skill& skill) -> void {
                  && game_data->rules.item_info.contains(item.code) && game_data->rules.item_info.at(item.code).kind == 2) {
                  const auto found = game_data->rules.item_base.find(item.code);
                  if (found != game_data->rules.item_base.end() && found->second.stackable) { if (--item.quantity <= 0) out_of_ammo(i); }
@@ -14789,7 +14791,7 @@ index ae9b2af..c28a4c6 100644
                      item.durability -= d2d::rules::eval_calc(game_data->skills, skill.calc[2], env, skill.id, lvl);
                      if (item.durability <= 0) { item.durability = 0; item.flags |= 0x100u; }   // FUN_0055f850: it breaks
                  }
-@@ -2231,7 +2864,8 @@ auto Fight::skill_missile(const d2d::rules::Skill& skill, bool any_owner ) const
+@@ -2231,7 +2866,8 @@ auto Fight::skill_missile(const d2d::rules::Skill& skill, bool any_owner ) const
              ServerStartFunction::kCheckMana, ServerStartFunction::kBladeFury, ServerStartFunction::kTargetCorpse };
          if (skill.srvdofunc == ServerDoFunction::kAttack) return weapon_missile();
          const bool plain = (skill.srvstfunc == ServerStartFunction::kNone || skill.srvstfunc == ServerStartFunction::kCheckAmmo) && skill.srvdofunc == ServerDoFunction::kNone;
@@ -14799,7 +14801,7 @@ index ae9b2af..c28a4c6 100644
          const auto& name = plain ? skill.srvmissile : skill.srvmissilea;
          if ((!plain && !multi) || name.empty()) return nullptr;
          const auto found = game_data->missiles.find(name);
-@@ -2246,11 +2880,8 @@ auto Fight::cast_missile(int skill, float target_x, float target_y, std::uint32_
+@@ -2246,11 +2882,8 @@ auto Fight::cast_missile(int skill, float target_x, float target_y, std::uint32_
          using namespace d2d::d2s;
          const auto* skill_row = game_data->skills.get(skill);
          if (!skill_row || dead() || pmode >= 0 || (!missile_skill(*skill_row) && !spot_skill(*skill_row))) return false;
@@ -14813,7 +14815,7 @@ index ae9b2af..c28a4c6 100644
          swing_skill = skill;
          cast_x = target_x; cast_y = target_y;
          player.dir = direction16(target_x - player.x, target_y - player.y);
-@@ -2263,17 +2894,26 @@ auto Fight::launch(const GameData::MissileInfo& missile_info, const d2d::rules::
+@@ -2263,17 +2896,26 @@ auto Fight::launch(const GameData::MissileInfo& missile_info, const d2d::rules::
                      int range, std::uint32_t now_ms) -> Missile& {
          const float speed = missile_speed(missile_info, lvl), distance = std::max(std::hypot(dx, dy), 0.01f);
          Missile missile{ &missile_info, x, y, dx / distance * speed, dy / distance * speed, direction32(dx, dy), now_ms, now_ms + std::uint32_t(std::max(range, 1)) * 40, {} };
@@ -14842,7 +14844,7 @@ index ae9b2af..c28a4c6 100644
          const int lvl = caster.level;
          casting_merc = caster.merc;
          struct Reset { bool& flag; ~Reset() { flag = false; } } reset{ casting_merc };
-@@ -2308,7 +2948,9 @@ auto Fight::fire(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
+@@ -2308,7 +2950,9 @@ auto Fight::fire(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
                  shot.struck = shared; shot.to.reset();                              // a way, not a point
              }
              if (skill.srvdofunc == ServerDoFunction::kWarCry && !skill.aurastate.empty()) {
@@ -14853,7 +14855,7 @@ index ae9b2af..c28a4c6 100644
                  // The nova reaching an ally (hit 18, FUN_005ab0b0: FUN_00554de0)
                  // gives it the state too, the caster's auralen and level
                  // (FUN_005d8290, aurastats FUN_005c6cc0): the merc, the pets.
-@@ -2317,13 +2959,13 @@ auto Fight::fire(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
+@@ -2317,13 +2961,13 @@ auto Fight::fire(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
                  const float reach = missile_speed(missile_info, lvl) * float(missile_info.range) * 0.04f;
                  const int len = calc(skill, skill.auralen, lvl);
                  const std::uint32_t until = len > 0 ? now_ms + std::uint32_t(len) * 40 : ~0u;
@@ -14869,7 +14871,7 @@ index ae9b2af..c28a4c6 100644
                          std::erase_if(pet.buffs, [&](const SelfState& buff) { return buff.skill == skill.id; });
                          pet.buffs.push_back({ skill.id, lvl, until });
                          pet_buffs(pet);
-@@ -2362,6 +3004,12 @@ auto Fight::fire(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
+@@ -2362,6 +3006,12 @@ auto Fight::fire(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
              auto& missile = send(dx, dy, range);
              missile.target_x = caster.x; missile.target_y = caster.y;
              missile.turn = int(std::atan2(dy, dx) * 1000);
@@ -14882,7 +14884,7 @@ index ae9b2af..c28a4c6 100644
          } else if (skill.srvdofunc == ServerDoFunction::kFistOfTheHeavens) {                      // Fist of the Heavens (FUN_005d0670): on the target
              if (target < 0) return;
              const auto& target_monster = monsters[std::size_t(target)];
-@@ -2379,7 +3027,8 @@ auto Fight::fire(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
+@@ -2379,7 +3029,8 @@ auto Fight::fire(const d2d::rules::Skill& skill, std::uint32_t now_ms, const Cas
              missile.origin_x = caster.x; missile.origin_y = caster.y;
              const float distance = std::max(std::hypot(dx, dy), 0.01f), speed = cells_per_sec(10.f);   // bladecreeper's Velocity
              missile.velocity_x = dx / distance * speed; missile.velocity_y = dy / distance * speed;
@@ -14892,7 +14894,7 @@ index ae9b2af..c28a4c6 100644
              launch(missile_info, skill, lvl, caster.to_x, caster.to_y, 0, 0, missile_info.range, now_ms);
          } else if (skill.srvdofunc == ServerDoFunction::kVolcano) {                     // Volcano (FUN_005c8080): at the target point
              launch(missile_info, skill, lvl, caster.to_x, caster.to_y, 0, 0, range, now_ms);
-@@ -2430,6 +3079,17 @@ auto Fight::missile_tick(std::uint32_t now_ms) -> void {
+@@ -2430,6 +3081,17 @@ auto Fight::missile_tick(std::uint32_t now_ms) -> void {
          }
          for (std::size_t k = 0; k < missiles.size(); ++k) {
              auto& missile = missiles[k];
@@ -14910,7 +14912,7 @@ index ae9b2af..c28a4c6 100644
              if (!missile.friendly || missile.skill < 0 || !missile.info) continue;   // the player's side's (a monster's carries its skill too)
              const auto* skill = game_data->skills.get(missile.skill);
              if (!skill) continue;
-@@ -2459,18 +3119,21 @@ auto Fight::missile_tick(std::uint32_t now_ms) -> void {
+@@ -2459,18 +3121,21 @@ auto Fight::missile_tick(std::uint32_t now_ms) -> void {
                      launch(sub->second, *skill, missile.level, missile.x + offset_x, missile.y + offset_y, 0, 0, sub->second.range, now_ms);
                  }
              }
@@ -14937,7 +14939,7 @@ index ae9b2af..c28a4c6 100644
              if (now_ms + 40 >= missile.dies && missile.frame < 0 && std::ranges::contains(kEnd, missile_info.hit_func)) burst(missile, now_ms);
              // 15 (FUN_005af030, Frozen Orb): every Param1 frames SubMissile1
              // toward direction `turn` of 64 (0x6e2b78 / 0x6e2a78), turning
-@@ -2512,10 +3175,10 @@ auto Fight::missile_tick(std::uint32_t now_ms) -> void {
+@@ -2512,10 +3177,10 @@ auto Fight::missile_tick(std::uint32_t now_ms) -> void {
                  area(missile, missile.x, missile.y, missile_info.param2 > 0 ? missile_info.param2 : calc(*skill, skill->aurarange, missile.level), now_ms);
              // 28 (FUN_005afb80, Volcano): every Param1 (else calc4) frames
              // SubMissile1 thrown at a point within Param2 (else aurarange).
@@ -14951,7 +14953,7 @@ index ae9b2af..c28a4c6 100644
                  const int radius = std::max(missile_info.param2 > 0 ? missile_info.param2 : calc(*skill, skill->aurarange, missile.level), 1);
                  const float offset_x = float(int(rng(2 * radius + 1)) - radius) / 5, offset_y = float(int(rng(2 * radius + 1)) - radius) / 5;
                  launch(sub->second, *skill, missile.level, missile.x, missile.y, offset_x, offset_y, land_range(sub->second, offset_x, offset_y), now_ms);
-@@ -2536,6 +3199,7 @@ auto Fight::burn(std::size_t monster_index, const d2d::rules::MissileDamage& dam
+@@ -2536,6 +3201,7 @@ auto Fight::burn(std::size_t monster_index, const d2d::rules::MissileDamage& dam
          static constexpr int kRes[5] = { 2, 3, 4, 5, 1 };
          if (damage.etype < 0 || damage.etype > 4 || damage.ehi <= 0) return;
          auto& monster = monsters[monster_index];
@@ -14959,7 +14961,7 @@ index ae9b2af..c28a4c6 100644
          const auto target = target_of(monster_index);
          int res = target.res[std::size_t(kRes[damage.etype])];
          if (damage.etype < 4 && res < 100) res = std::max(res - pierce()[std::size_t(damage.etype)], -100);
-@@ -2545,16 +3209,22 @@ auto Fight::burn(std::size_t monster_index, const d2d::rules::MissileDamage& dam
+@@ -2545,16 +3211,22 @@ auto Fight::burn(std::size_t monster_index, const d2d::rules::MissileDamage& dam
          monster.dot_acc -= whole;
          monster.hit_points -= whole;
          monster.aware = true;
@@ -14985,7 +14987,7 @@ index ae9b2af..c28a4c6 100644
          // Hit function 10 (FUN_005aa650): a guided one passes by all but its target.
          if (missile_info.hit_func == 10 && missile.target >= 0 && missile.target != int(monster_index) && monsters[std::size_t(missile.target)].alive()) return false;
          // 36 (FUN_005abf70: Fire Blast, Shock Web in the air), 14 / 22 / 29 /
-@@ -2563,7 +3233,7 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
+@@ -2563,7 +3235,7 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
          if (missile_info.hit_func == 36 || missile_info.hit_func == 14 || missile_info.hit_func == 22 || missile_info.hit_func == 29 || missile_info.hit_func == 48) return false;
          // 7 (FUN_005a9fb0: Holy Bolt, the Fist's bolts): sHitPar2 1 strikes
          // the undead only (FUN_0063e990), 2 demons (FUN_0063e940); the rest
@@ -14994,7 +14996,7 @@ index ae9b2af..c28a4c6 100644
          if (missile_info.hit_func == 7) {
              const auto& type_info = game_data->monsters.types[std::size_t(monsters[monster_index].type)];
              if ((missile_info.hit_par2 == 1 && !type_info.undead) || (missile_info.hit_par2 == 2 && !type_info.demon)) return false;
-@@ -2587,7 +3257,7 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
+@@ -2587,7 +3259,7 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
              return false;
          }
          if (missile_info.hit_func == 17) {
@@ -15003,7 +15005,7 @@ index ae9b2af..c28a4c6 100644
              if (auto& howled = monsters[monster_index]; howled.stats.level < clvl + calc(*skill, skill->calc[0], missile.level) + missile.level && howled.alive() && swaps_ai(*game_data, howled)) {
                  put_state(*game_data, howled, howled.curse, { kTerror, 1, now_ms + std::uint32_t(std::max(skill->par[2] + (missile.level - 1) * skill->par[3], 25)) * 40 }, now_ms);
                  ai_toggle(*game_data, howled, 11);
-@@ -2628,36 +3298,73 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
+@@ -2628,36 +3300,73 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
              if (missile_info.hit_func == 47) return false;             // the boulder rolls on (FUN_005ac550 returns 1)
              return true;
          }
@@ -15088,7 +15090,7 @@ index ae9b2af..c28a4c6 100644
      }
  
  auto Fight::area(const Missile& missile, float x, float y, int radius, std::uint32_t now_ms, int freeze ) -> void {
-@@ -2666,6 +3373,8 @@ auto Fight::area(const Missile& missile, float x, float y, int radius, std::uint
+@@ -2666,6 +3375,8 @@ auto Fight::area(const Missile& missile, float x, float y, int radius, std::uint
      }
  
  auto Fight::burst(Missile& missile, std::uint32_t now_ms) -> void {
@@ -15097,7 +15099,7 @@ index ae9b2af..c28a4c6 100644
          const auto* skill = game_data->skills.get(missile.skill);
          if (!skill || missile.frame >= 0) return;
          missile.frame = int(now_ms / 40);
-@@ -2682,7 +3391,28 @@ auto Fight::burst(Missile& missile, std::uint32_t now_ms) -> void {
+@@ -2682,7 +3393,28 @@ auto Fight::burst(Missile& missile, std::uint32_t now_ms) -> void {
              case 1: area(missile, missile.x, missile.y, radius(missile_info.hit_par1, skill->calc[0]), now_ms); break;
              case 3: area(missile, missile.x, missile.y, radius(missile_info.hit_par1, skill->aurarange), now_ms); break;
              case 13: area(missile, missile.x, missile.y, radius(missile_info.hit_par1, skill->aurarange), now_ms, radius(missile_info.hit_par2, skill->auralen)); break;
@@ -15127,7 +15129,7 @@ index ae9b2af..c28a4c6 100644
              case 9: {
                  const int burst_radius = radius(missile_info.hit_par1, skill->calc[0]);
                  area(missile, missile.x, missile.y, burst_radius, now_ms);
-@@ -2706,7 +3436,7 @@ auto Fight::burst(Missile& missile, std::uint32_t now_ms) -> void {
+@@ -2706,7 +3438,7 @@ auto Fight::burst(Missile& missile, std::uint32_t now_ms) -> void {
                  const int burst_radius = radius(missile_info.hit_par1, skill->aurarange);
                  int count = radius(missile_info.hit_par2, skill->calc[0]);
                  for (std::size_t j = 0; j < monsters.size() && count > 0; ++j)
@@ -15136,7 +15138,7 @@ index ae9b2af..c28a4c6 100644
                          sub_at(missile.x, missile.y, monsters[j].unit.x - missile.x, monsters[j].unit.y - missile.y);
                          --count;
                      }
-@@ -2736,81 +3466,41 @@ auto Fight::burst(Missile& missile, std::uint32_t now_ms) -> void {
+@@ -2736,81 +3468,41 @@ auto Fight::burst(Missile& missile, std::uint32_t now_ms) -> void {
          }
      }
  
@@ -15238,7 +15240,7 @@ index ae9b2af..c28a4c6 100644
                  case 171: target.armor_class += target.armor_class * value / 100; break;
                  case 31: target.armor_class = std::max(target.armor_class + value, 0); break;   // Inner Sight's armorclass
                  default: break;
-@@ -2829,6 +3519,11 @@ auto Fight::summon_skill(const d2d::rules::Skill& skill) const -> bool {
+@@ -2829,6 +3521,11 @@ auto Fight::summon_skill(const d2d::rules::Skill& skill) const -> bool {
      }
  
  auto Fight::trap_shot(const d2d::rules::Skill& skill) const -> int {
@@ -15250,7 +15252,7 @@ index ae9b2af..c28a4c6 100644
          for (const auto& name : skill.sumskill)
              if (const auto found = game_data->skills.by_name.find(name); !name.empty() && found != game_data->skills.by_name.end())
                  if (const auto* trap_skill = game_data->skills.get(found->second); trap_skill && skill_missile(*trap_skill, true)) return trap_skill->id;
-@@ -2840,11 +3535,8 @@ auto Fight::cast_summon(int skill, float target_x, float target_y, std::uint32_t
+@@ -2840,11 +3537,8 @@ auto Fight::cast_summon(int skill, float target_x, float target_y, std::uint32_t
          const auto* skill_row = game_data->skills.get(skill);
          if (!skill_row || dead() || pmode >= 0 || !summon_skill(*skill_row)) return false;
          if (skill_row->target_corpse && corpse_near(target_x, target_y) < 0) return false;
@@ -15264,7 +15266,7 @@ index ae9b2af..c28a4c6 100644
          swing_skill = skill;
          cast_x = target_x; cast_y = target_y;
          attack_mon = -1;
-@@ -2854,10 +3546,10 @@ auto Fight::cast_summon(int skill, float target_x, float target_y, std::uint32_t
+@@ -2854,10 +3548,10 @@ auto Fight::cast_summon(int skill, float target_x, float target_y, std::uint32_t
          return true;
      }
  
@@ -15277,7 +15279,7 @@ index ae9b2af..c28a4c6 100644
                  if (const float distance = std::hypot(corpse.unit.x - x, corpse.unit.y - y); distance < best_distance) { best_distance = distance; best = int(i); }
          return best;
      }
-@@ -2880,15 +3572,25 @@ auto Fight::pet_missile(const d2d::rules::Skill& skill, int variant ) const -> c
+@@ -2880,15 +3574,25 @@ auto Fight::pet_missile(const d2d::rules::Skill& skill, int variant ) const -> c
  
  auto Fight::summon(const d2d::rules::Skill& skill, int lvl, float x, float y, std::uint32_t now_ms) -> void {
          int type = game_data->monsters.row(skill.summon);
@@ -15308,7 +15310,7 @@ index ae9b2af..c28a4c6 100644
          // Bone Wall (do 60, FUN_005c58b0): one on the point, then its makers
          // (srvmissilea, missile do 13) lay calc2 / 2 more each way across
          // the caster's line. Bone Prison (62, FUN_005c5d00): twelve round the
-@@ -2907,26 +3609,57 @@ auto Fight::summon(const d2d::rules::Skill& skill, int lvl, float x, float y, st
+@@ -2907,26 +3611,57 @@ auto Fight::summon(const d2d::rules::Skill& skill, int lvl, float x, float y, st
              return;
          }
          // Hydra (do 144, FUN_005ca910): three at once.
@@ -15375,7 +15377,7 @@ index ae9b2af..c28a4c6 100644
          // Its life and damage straight from MonStats' columns (a Raise
          // Skeleton skeleton: 21 life, 1-2 damage in Normal; 30 / 42 in
          // Nightmare / Hell), not scaled by MonLvl.
-@@ -2949,7 +3682,8 @@ auto Fight::summon_one(const d2d::rules::Skill& skill, int type, int lvl, const
+@@ -2949,7 +3684,8 @@ auto Fight::summon_one(const d2d::rules::Skill& skill, int type, int lvl, const
              const auto damage = d2d::rules::missile_damage(game_data->skills, skill, env, lvl);
              monster.stats.a1_min = damage.phys_lo >> 8; monster.stats.a1_max = std::max(damage.phys_hi >> 8, monster.stats.a1_min);
          }
@@ -15385,7 +15387,7 @@ index ae9b2af..c28a4c6 100644
          if (skill.srvdofunc != ServerDoFunction::kRevive && !game_data->monsters.lvl.empty()) {
              const auto& level_row = game_data->monsters.lvl[std::min<std::size_t>(std::size_t(plvl), game_data->monsters.lvl.size() - 1)];
              monster.stats.armor_class = level_row.armor_class[std::size_t(monster.difficulty)];
-@@ -2967,14 +3701,32 @@ auto Fight::summon_one(const d2d::rules::Skill& skill, int type, int lvl, const
+@@ -2967,14 +3703,32 @@ auto Fight::summon_one(const d2d::rules::Skill& skill, int type, int lvl, const
              if (skill.aurastat[k] >= 0) pet_stats[skill.aurastat[k]] += calc(skill, skill.aura_calc[k], lvl);
          auto stat = [&](int id) { const auto found = pet_stats.find(id); return found == pet_stats.end() ? 0 : found->second; };
          using namespace d2d::d2s;
@@ -15420,7 +15422,7 @@ index ae9b2af..c28a4c6 100644
          pet.thorns = stat(kThornsPercent); pet.fire_lo = stat(kFireMinDamage); pet.fire_hi = std::max(stat(kFireMaxDamage), pet.fire_lo); pet.speed_pct = stat(kVelocityPercent);
          for (std::size_t k = 0; k < 5; ++k) {
              const auto* k_s = skill_named(skill.sumskill[k]);
-@@ -2984,29 +3736,33 @@ auto Fight::summon_one(const d2d::rules::Skill& skill, int type, int lvl, const
+@@ -2984,29 +3738,33 @@ auto Fight::summon_one(const d2d::rules::Skill& skill, int type, int lvl, const
              else if (pet_missile(*k_s) && skill.srvdofunc != ServerDoFunction::kVine && skill.srvdofunc != ServerDoFunction::kTrap) { pet.ranged = k_s->id; pet.ranged_level = skill_level_value; }
          }
          monster.unit.x = monster.home_x = x; monster.unit.y = monster.home_y = y;
@@ -15461,7 +15463,7 @@ index ae9b2af..c28a4c6 100644
              for (std::size_t k = 0; k < 5; ++k)
                  if (game_data->skills.by_name.contains(skill.sumskill[k]) && game_data->skills.by_name.at(skill.sumskill[k]) == pet.shot_skill)
                      pet.shot_level = std::max(d2d::rules::eval_calc(game_data->skills, skill.sumsk_calc[k], env, skill.id, lvl), 1);
-@@ -3034,17 +3790,21 @@ auto Fight::summon_one(const d2d::rules::Skill& skill, int type, int lvl, const
+@@ -3034,17 +3792,21 @@ auto Fight::summon_one(const d2d::rules::Skill& skill, int type, int lvl, const
                  const bool has_attack = std::ranges::contains(pet.skill_list, 0, &d2d::rules::ShadowListed::id);
                  const auto gifts = d2d::rules::shadow_warrior_init(
                      pet.ctrl, true, lvl, has_attack, class_ids, [&](int id) { return shadow_may_have(game_data->skills.get(id), type_info, skill); },
@@ -15484,7 +15486,7 @@ index ae9b2af..c28a4c6 100644
          auto& monster = pet.monster;
          if (now_ms < monster.next_act) return;
          const auto& per_difficulty = game_data->monsters.types[std::size_t(monster.type)].diff[std::size_t(monster.difficulty)];
-@@ -3063,61 +3823,287 @@ auto Fight::trap_turn(Pet& pet, std::uint32_t now_ms) -> void {
+@@ -3063,61 +3825,287 @@ auto Fight::trap_turn(Pet& pet, std::uint32_t now_ms) -> void {
                  }
          if (best < 0) return;
          trap_fire(pet, std::size_t(best), now_ms);
@@ -15791,7 +15793,7 @@ index ae9b2af..c28a4c6 100644
                  pet.monster.unit.x -= dx; pet.monster.unit.y -= dy; pet.monster.unit.goal_x -= dx; pet.monster.unit.goal_y -= dy;
                  for (auto& [step_x, step_y] : pet.monster.unit.path) { step_x -= dx; step_y -= dy; }
                  pet.monster.home_x -= dx; pet.monster.home_y -= dy;
-@@ -3125,34 +4111,59 @@ auto Fight::pets_cross(const Level* from, const Level* destination, float dx, fl
+@@ -3125,34 +4113,59 @@ auto Fight::pets_cross(const Level* from, const Level* destination, float dx, fl
      }
  
  auto Fight::pet_aura(Pet& pet, std::uint32_t now_ms) -> void {
@@ -15859,7 +15861,7 @@ index ae9b2af..c28a4c6 100644
              const auto& ai_name = game_data->monsters.types[std::size_t(monster.type)].ai_name;
              const bool traced = d2d::rules::traced_pet_ai(ai_name);
              if (pet.shot_skill >= 0 && !traced) { trap_turn(pet, now_ms); continue; }
-@@ -3187,35 +4198,45 @@ auto Fight::pets_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd) -
+@@ -3187,35 +4200,45 @@ auto Fight::pets_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd) -
                  }
              }
              if (monster.mode != "NU" && monster.mode != "WL" && monster.mode != "RN" && monster.mode != "GH" && monster.mode != "DT") {
@@ -15916,7 +15918,7 @@ index ae9b2af..c28a4c6 100644
              if (traced) { pet_think_turn(pet, now_ms, elapsed, crowd); continue; }
              if (pet.target >= 0 && !monsters[std::size_t(pet.target)].alive()) pet.target = -1;
              if (pet.target < 0) {
-@@ -3228,7 +4249,7 @@ auto Fight::pets_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd) -
+@@ -3228,7 +4251,7 @@ auto Fight::pets_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd) -
                  }
              }
              const auto& type_info = game_data->monsters.types[std::size_t(monster.type)];
@@ -15925,7 +15927,7 @@ index ae9b2af..c28a4c6 100644
              if (speed <= 0) {                                // a Hydra: it stands and shoots what comes in range
                  if (pet.target >= 0 && std::hypot(monsters[std::size_t(pet.target)].unit.x - unit.x, monsters[std::size_t(pet.target)].unit.y - unit.y) > 6.f) pet.target = -1;
                  for (std::size_t i = 0; pet.target < 0 && i < monsters.size(); ++i)
-@@ -3256,7 +4277,7 @@ auto Fight::pets_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd) -
+@@ -3256,7 +4279,7 @@ auto Fight::pets_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd) -
                      set_off(*level, unit, target.unit.x, target.unit.y, true, crowd);
                  if (!walk_on(*level, unit, speed * elapsed, crowd)) pet.target = -1;
              } else {
@@ -15934,7 +15936,7 @@ index ae9b2af..c28a4c6 100644
              }
              const std::string_view want = unit.walking ? "WL" : "NU";
              if (monster.mode != want) set_mode(*game_data, monster, want, now_ms);
-@@ -3266,6 +4287,8 @@ auto Fight::pets_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd) -
+@@ -3266,6 +4289,8 @@ auto Fight::pets_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd) -
  // A pet's walk between thinks (a walk at its target ends in reach); true
  // while it walks or isn't due a think.
  auto Fight::pet_walking(Pet& pet, std::uint32_t now_ms, float elapsed, const Crowd& crowd) -> bool {
@@ -15943,7 +15945,7 @@ index ae9b2af..c28a4c6 100644
          auto& monster = pet.monster;
          auto& unit = monster.unit;
          const auto& type_info = game_data->monsters.types[std::size_t(monster.type)];
-@@ -3291,7 +4314,7 @@ auto Fight::pet_walking(Pet& pet, std::uint32_t now_ms, float elapsed, const Cro
+@@ -3291,7 +4316,7 @@ auto Fight::pet_walking(Pet& pet, std::uint32_t now_ms, float elapsed, const Cro
                          const auto cls = std::size_t(std::clamp(state->second.gfx_class, 0, 6));
                          velocity = monster.mode == "RN" ? game_data->run_velocity[cls] : game_data->walk_velocity[cls];
                      }
@@ -15952,7 +15954,7 @@ index ae9b2af..c28a4c6 100644
                  if (walk_on(*level, unit, cells_per_sec(float(velocity)) * pace * elapsed, crowd)) return true;
              }
              pet.chase = false;
-@@ -3314,6 +4337,8 @@ auto Fight::pet_walking(Pet& pet, std::uint32_t now_ms, float elapsed, const Cro
+@@ -3314,6 +4339,8 @@ auto Fight::pet_walking(Pet& pet, std::uint32_t now_ms, float elapsed, const Cro
  // (FUN_005e3900's order of units isn't read); a good monster's own room
  // order isn't kept (the search runs over the monsters in fight order).
  auto Fight::necropet_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const Crowd& crowd) -> void {
@@ -15961,7 +15963,7 @@ index ae9b2af..c28a4c6 100644
          auto& monster = pet.monster;
          auto& unit = monster.unit;
          const auto& type_info = game_data->monsters.types[std::size_t(monster.type)];
-@@ -3325,12 +4350,13 @@ auto Fight::necropet_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const C
+@@ -3325,12 +4352,13 @@ auto Fight::necropet_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const C
          const bool town = d2d::rules::level_ids::is_town(level->id);
          // The foe (FUN_005dd7f0 -> FUN_005dd0b0 mode 5).
          const int room = room_of(*level, unit.x, unit.y);
@@ -15976,7 +15978,7 @@ index ae9b2af..c28a4c6 100644
          for (const auto& other : monsters) {
              const auto& other_type = game_data->monsters.types[std::size_t(other.type)];
              const int foe_x = sub(other.unit.x), foe_y = sub(other.unit.y);
-@@ -3340,11 +4366,11 @@ auto Fight::necropet_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const C
+@@ -3340,11 +4368,11 @@ auto Fight::necropet_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const C
          }
          const auto pick = d2d::rules::search_near(nears, 2, need_sight);
          const int found = pick.target >= 0 ? pick.target : pick.second;
@@ -15993,7 +15995,7 @@ index ae9b2af..c28a4c6 100644
                                    .ring = footsteps, .cursor = footstep_cursor, .arrive_x = warp_spot.first, .arrive_y = warp_spot.second,
                                    .town = town, .velocity = type_info.velocity, .run = type_info.run };
          view.pets = int(std::ranges::count_if(pets, [](const Pet& other) { return other.monster.alive(); }));
-@@ -3388,7 +4414,7 @@ auto Fight::necropet_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const C
+@@ -3388,7 +4416,7 @@ auto Fight::necropet_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const C
              set_mode(*game_data, monster, "A1", now_ms);
              monster.struck = false;
          } else if (act.kind == Kind::teleport) {
@@ -16002,7 +16004,7 @@ index ae9b2af..c28a4c6 100644
              unit.path.clear(); unit.walking = false;
              set_mode(*game_data, monster, "NU", now_ms);
              monster.next_act = now_ms + 5 * 40;
-@@ -3410,6 +4436,8 @@ auto Fight::necropet_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const C
+@@ -3410,6 +4438,8 @@ auto Fight::necropet_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const C
  // its think doesn't run. The Shadows: the Warrior's scene and the Master's
  // think below.
  auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const Crowd& crowd) -> void {
@@ -16011,7 +16013,7 @@ index ae9b2af..c28a4c6 100644
          using d2d::rules::PetUnit;
          auto& monster = pet.monster;
          auto& unit = monster.unit;
-@@ -3422,13 +4450,14 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
+@@ -3422,13 +4452,14 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
          const bool town = d2d::rules::level_ids::is_town(level->id);
          // The foe (as necropet_turn's).
          const int room = room_of(*level, unit.x, unit.y);
@@ -16027,7 +16029,7 @@ index ae9b2af..c28a4c6 100644
          for (const auto& other : monsters) {
              const auto& other_type = game_data->monsters.types[std::size_t(other.type)];
              const int foe_x = sub(other.unit.x), foe_y = sub(other.unit.y);
-@@ -3442,16 +4471,16 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
+@@ -3442,16 +4473,16 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
          // (their skill's calc), near itself for the Death Sentry.
          const auto* summoning = game_data->skills.get(pet.skill);
          const int corpse_reach = type_info.ai_name == "DruidWolf" ? 10
@@ -16048,7 +16050,7 @@ index ae9b2af..c28a4c6 100644
          for (std::size_t k = 3; k < 6; ++k)
              if (index[k] >= 0) {
                  const auto& other = monsters[std::size_t(index[k])];
-@@ -3504,11 +4533,11 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
+@@ -3504,11 +4535,11 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
          scene.skill_mode = scene.mode1;
          scene.velocity = type_info.velocity; scene.run = type_info.run;
          // How it follows: PetFollow on its PetView (as NecroPet's).
@@ -16065,7 +16067,7 @@ index ae9b2af..c28a4c6 100644
                                    .ring = footsteps, .cursor = footstep_cursor, .arrive_x = warp_spot.first, .arrive_y = warp_spot.second,
                                    .town = town, .velocity = type_info.velocity, .run = type_info.run };
          view.pets = int(std::ranges::count_if(pets, [](const Pet& other) { return other.monster.alive(); }));
-@@ -3521,7 +4550,7 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
+@@ -3521,7 +4552,7 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
          int chased = -1;
          auto move_pet = [&](const d2d::rules::MercMove& move) {
              if (move.unit != 0) {
@@ -16074,7 +16076,7 @@ index ae9b2af..c28a4c6 100644
                  const int monster_at = index[std::size_t(move.unit)];
                  if (monster_at < 0 || !set_off(*level, unit, monsters[std::size_t(monster_at)].unit.x, monsters[std::size_t(monster_at)].unit.y, true, crowd)) return false;
                  chased = monster_at;
-@@ -3555,7 +4584,7 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
+@@ -3555,7 +4586,7 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
              void give_hands() { give(); }
              [[nodiscard]] d2d::rules::PetAct followed() const { return last; }
          };
@@ -16083,7 +16085,7 @@ index ae9b2af..c28a4c6 100644
          const auto& ai_name = type_info.ai_name;
          // The Shadow Warrior: the owner's left / right skills (given when its
          // think gets that far, at FUN_005eaf00's level: give_hands), its
-@@ -3592,7 +4621,7 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
+@@ -3592,7 +4623,7 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
                  entry.mana = std::max(((row->mana + row->lvlmana * (lvl - 1)) << (row->manashift & 31)) >> 8, 0);   // FUN_006459f0
                  entry.kind = listed != pet.skill_list.end() ? listed->kind : skill_kind(*row);
                  entry.mode = listed != pet.skill_list.end() ? listed->mode : monster_mode(row->monanim);
@@ -16092,7 +16094,7 @@ index ae9b2af..c28a4c6 100644
              }
              scene.skills[3] = { .id = -2 };
          }
-@@ -3609,8 +4638,8 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
+@@ -3609,8 +4640,8 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
              auto& units = master.units;
              std::vector<int> monster_of{ -1, -1 };                          // by unit: its monster (-1 the pet and owner, -2 a fellow pet)
              units.push_back({ .type = 1, .x = pet_x, .y = pet_y, .foe = false, .owner = 1 });
@@ -16103,7 +16105,7 @@ index ae9b2af..c28a4c6 100644
              for (std::size_t i = 0; i < monsters.size(); ++i) {
                  const auto& other = monsters[i];
                  const int other_x = sub(other.unit.x), other_y = sub(other.unit.y);
-@@ -3774,11 +4803,10 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
+@@ -3774,11 +4805,10 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
              break;
          }
          case Kind::die:
@@ -16117,7 +16119,7 @@ index ae9b2af..c28a4c6 100644
              unit.path.clear(); unit.walking = false;
              monster.next_act = now_ms + 5 * 40;
              break;
-@@ -3804,7 +4832,7 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
+@@ -3804,7 +4834,7 @@ auto Fight::pet_think_turn(Pet& pet, std::uint32_t now_ms, float elapsed, const
  // its own damage (FUN_0056e170, MinDam..MaxDam by level) and the weapon's
  // at SrcDam (FUN_0057b7d0, 32 / 128).
  auto Fight::blade_shield(const d2d::rules::Skill& skill, int lvl, float x, float y, const d2d::rules::Fighter& fighter, bool by_player, std::uint32_t now_ms) -> void {
@@ -16126,7 +16128,7 @@ index ae9b2af..c28a4c6 100644
          d2d::rules::Swing swing;
          swing.ar_pct = d2d::rules::skill_tohit(game_data->skills, skill, env, lvl);
          swing.srcdam = skill.srcdam;
-@@ -3813,23 +4841,29 @@ auto Fight::blade_shield(const d2d::rules::Skill& skill, int lvl, float x, float
+@@ -3813,23 +4843,29 @@ auto Fight::blade_shield(const d2d::rules::Skill& skill, int lvl, float x, float
          const int radius = std::max(calc(skill, skill.aurarange, lvl), 1);
          for (std::size_t j = 0; j < monsters.size(); ++j)
              if (monsters[j].targetable() && std::hypot(monsters[j].unit.x - x, monsters[j].unit.y - y) * 5 <= float(radius))
@@ -16161,7 +16163,7 @@ index ae9b2af..c28a4c6 100644
          pet.bo_life = want;
      }
  
-@@ -3838,12 +4872,15 @@ auto Fight::pet_buffs(Pet& pet) -> void {
+@@ -3838,12 +4874,15 @@ auto Fight::pet_buffs(Pet& pet) -> void {
  auto Fight::shadow_give(Pet& pet, int skill, int lvl) const -> void {
          const auto* row = game_data->skills.get(skill);
          if (!row) return;
@@ -16179,7 +16181,7 @@ index ae9b2af..c28a4c6 100644
  // the skill's swing; a missile skill fired from it (Blade Fury, Fire Blast,
  // Shock Web, ...); Psychic Hammer and Mind Blast at its target.
  // Dragon Flight puts it beside the target and kicks. Charge-ups charge it,
-@@ -3851,7 +4888,155 @@ auto Fight::shadow_give(Pet& pet, int skill, int lvl) const -> void {
+@@ -3851,7 +4890,155 @@ auto Fight::shadow_give(Pet& pet, int skill, int lvl) const -> void {
  // Its self states, traps and Blade Sentinel as the player's.
  // ponytail: Dragon Flight's two events (the flight, then the kick) land
  // on one frame.
@@ -16335,7 +16337,7 @@ index ae9b2af..c28a4c6 100644
          const auto& monster = pet.monster;
          const auto* skill = game_data->skills.get(pet.cast);
          if (!skill) return;
-@@ -3866,7 +5051,7 @@ auto Fight::shadow_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> v
+@@ -3866,7 +5053,7 @@ auto Fight::shadow_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> v
          if (skill->srvdofunc == ServerDoFunction::kSelfState || skill->srvdofunc == ServerDoFunction::kCloakOfShadows || skill->srvdofunc == ServerDoFunction::kBladeShield) {
              const int len = calc(*skill, skill->auralen, lvl);
              const std::uint32_t until = len > 0 ? now_ms + std::uint32_t(len) * 40 : ~0u;
@@ -16344,7 +16346,7 @@ index ae9b2af..c28a4c6 100644
              pet.buffs.push_back({ skill->id, lvl, until });
              pet_buffs(pet);
              if (skill->srvdofunc == ServerDoFunction::kCloakOfShadows)
-@@ -3878,44 +5063,40 @@ auto Fight::shadow_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> v
+@@ -3878,44 +5065,40 @@ auto Fight::shadow_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> v
          // Its traps and Blade Sentinel (do 45 / 44): laid at its target (else
          // where it stands) once the pets have had their turns.
          if (skill->srvdofunc == ServerDoFunction::kTrap || skill->srvdofunc == ServerDoFunction::kBladeSentinel) {
@@ -16416,7 +16418,7 @@ index ae9b2af..c28a4c6 100644
          if (pet.mirror) { shadow_cast(pet, now_ms, crowd); return; }
          auto& monster = pet.monster;
          const auto* skill = game_data->skills.get(pet.cast);
-@@ -3932,25 +5113,20 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
+@@ -3932,25 +5115,20 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
              const float dx = foe.unit.x - monster.unit.x, dy = foe.unit.y - monster.unit.y, distance = std::max(std::hypot(dx, dy), 0.01f);
              x.velocity_x = dx / distance * missile_speed(*missile_info, pet.ranged_level); x.velocity_y = dy / distance * missile_speed(*missile_info, pet.ranged_level);
              x.dir = direction32(dx, dy); x.to = { foe.unit.x, foe.unit.y };
@@ -16446,7 +16448,7 @@ index ae9b2af..c28a4c6 100644
                  land(std::size_t(target), d2d::rules::missile_blow(damage, target_of(std::size_t(target)), pierce(), rng), false, now_ms);
              } else if (!alive && !monsters[std::size_t(target)].corpse_used) {   // Carrion Vine / Solar Creeper
                  monsters[std::size_t(target)].corpse_used = true;
-@@ -3962,12 +5138,12 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
+@@ -3962,12 +5140,12 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
          }
          if (!alive) { monsters[std::size_t(target)].corpse_used = true; return; }   // Fenris eats the corpse
          if (std::hypot(monsters[std::size_t(target)].unit.x - monster.unit.x, monsters[std::size_t(target)].unit.y - monster.unit.y) <= kMeleeReach + 0.3f)
@@ -16461,7 +16463,7 @@ index ae9b2af..c28a4c6 100644
          swing_skill = skill;
          attack_mon = -1;
          set_pmode(kModeSC, now_ms);
-@@ -3979,12 +5155,9 @@ auto Fight::cast(int skill, std::uint32_t now_ms) -> bool {
+@@ -3979,12 +5157,9 @@ auto Fight::cast(int skill, std::uint32_t now_ms) -> bool {
          using namespace d2d::d2s;
          const auto* skill_row = game_data->skills.get(skill);
          if (!skill_row || dead() || pmode >= 0 || !self_cast(*skill_row)) return false;
@@ -16477,7 +16479,7 @@ index ae9b2af..c28a4c6 100644
          attack_mon = -1;
          set_pmode(kModeSC, now_ms);
          pstruck = false;
-@@ -4010,7 +5183,8 @@ auto Fight::next_target() -> bool {
+@@ -4010,7 +5185,8 @@ auto Fight::next_target() -> bool {
  auto Fight::in_reach() const -> std::vector<int> {
          std::vector<int> out;
          for (std::size_t i = 0; i < monsters.size(); ++i)
@@ -16487,7 +16489,7 @@ index ae9b2af..c28a4c6 100644
                  out.push_back(int(i));
          return out;
      }
-@@ -4030,7 +5204,8 @@ auto Fight::engage(std::uint32_t now_ms) -> std::optional<std::pair<float, float
+@@ -4030,7 +5206,8 @@ auto Fight::engage(std::uint32_t now_ms) -> std::optional<std::pair<float, float
              start_swing(now_ms);
              return std::nullopt;
          }
@@ -16497,7 +16499,7 @@ index ae9b2af..c28a4c6 100644
              player.dir = direction16(target.unit.x - player.x, target.unit.y - player.y);
              start_swing(now_ms);
              return std::nullopt;
-@@ -4039,20 +5214,42 @@ auto Fight::engage(std::uint32_t now_ms) -> std::optional<std::pair<float, float
+@@ -4039,20 +5216,42 @@ auto Fight::engage(std::uint32_t now_ms) -> std::optional<std::pair<float, float
      }
  
  auto Fight::crowd(Crowd& crowd_out) -> void {
@@ -16544,7 +16546,7 @@ index ae9b2af..c28a4c6 100644
              foes[0].running = owner_mode == 3;                   // RN (World: walking with run on and stamina)
              foes[0].life_pct = int(std::int64_t(character.stats.get(d2d::d2s::kLife)) * 100 / std::max<std::int64_t>(character.stats.get(d2d::d2s::kMaxLife), 1));
              {                                                    // Diablo's score of the player (FUN_005e8530)
-@@ -4078,7 +5275,7 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4078,7 +5277,7 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
              if (const auto* skill = now_ms < curses[1].until ? game_data->skills.get(curses[1].skill) : nullptr)
                  for (std::size_t i = 0; i < skill->aurastat.size(); ++i)
                      if (skill->aurastat[i] == d2d::d2s::kDamageResist) curse_dr += calc(*skill, skill->aura_calc[i], curses[1].level);
@@ -16553,7 +16555,7 @@ index ae9b2af..c28a4c6 100644
              if (merc) {                                          // its stats for Diablo's score: base + gear + curse, raw (no penalty or cap)
                  const auto sum = merc_gear().sum;
                  const auto stat = [&](int id) { return int(sum[std::size_t(id)]); };
-@@ -4091,8 +5288,9 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4091,8 +5290,9 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
              for (std::size_t k = 0; k < 2; ++k)                  // the states on them the AIs read (their skills' +0x82)
                  for (const auto* held : { &curses[k], &marks[k] })
                      if (const auto* skill = now_ms < held->until ? game_data->skills.get(held->skill) : nullptr) foes[k].states.push_back(skill->auratarget);
@@ -16564,7 +16566,7 @@ index ae9b2af..c28a4c6 100644
              // FUN_0065c310(pcdata +0x10 + diff * 4, 0x15, 0): the zealots' spare (a pet's owner's, FUN_0058f090).
              const bool a3q5 = d2d::rules::quest::bit(character.header.quests[std::size_t(std::clamp(character.header.active_difficulty(), 0, 2))], 0x15, 0);
              for (auto& foe : foes) foe.a3q5_done = a3q5;
-@@ -4104,30 +5302,38 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4104,30 +5304,38 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
              // ponytail: a monster's missiles, poison and Mana Burn reach only
              // the player's side; monsters block as the player does.
              const std::size_t sides = foes.size();
@@ -16610,7 +16612,7 @@ index ae9b2af..c28a4c6 100644
              if (foes[0].blessed) wisp_blessing = { foes[0].blessed, now_ms + 0x1a5e00u * 40 };   // FUN_006251f0: 0x1a5e00 frames
              foes.resize(sides);
              for (auto& young : born) add_monster(std::move(young));
-@@ -4139,18 +5345,61 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4139,18 +5347,61 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
              buff_tick(now_ms);
              aura_pulse(now_ms);
              for (auto& monster : monsters) monster.in_aura = monster.alive() && in_aura(monster);   // its auratargetstate shows (states.md)
@@ -16674,7 +16676,7 @@ index ae9b2af..c28a4c6 100644
                      if (missile.row) {                             // a shrine's potion: everyone in its burst
                          for (std::size_t j = 0; j < monsters.size(); ++j)
                              if (monsters[j].targetable() && std::hypot(monsters[j].unit.x - missile.x, monsters[j].unit.y - missile.y) * 5 <= float(std::max(missile.burst, 1)))
-@@ -4162,17 +5411,29 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4162,17 +5413,29 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
                          if (skill_missile_hits(missile, i, now_ms)) return true;
                          continue;
                      }
@@ -16708,7 +16710,7 @@ index ae9b2af..c28a4c6 100644
                  auto& unit = merc->unit;
                  const auto mode = merc->hit_points <= 0 ? std::string_view("DT") : foes[1].damage * 12 >= merc_max_life() ? std::string_view("GH") : merc->mode;
                  if (mode != merc->mode) {
-@@ -4193,7 +5454,7 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4193,7 +5456,7 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
                  else if (poison.life <= old->life) *old = poison;
              }
              if (foe.chill_ticks > 0) chilled = std::max(chilled, now_ms + std::uint32_t(foe.chill_ticks) * 40);   // only ever lengthened (FUN_0057af80)
@@ -16717,7 +16719,7 @@ index ae9b2af..c28a4c6 100644
              // Knockback (result flag 8: FUN_0057cee0's player branch, mode 0x13,
              // FUN_0057f090): path type 8, 5 subtiles on from the attacker;
              // with no room it stays (FUN_0057f020, NU).
-@@ -4225,7 +5486,7 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4225,7 +5488,7 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
                  }
                  if (pmode != kModeGH || now_ms >= pmode_until) knock.reset();   // done, or cut short
              }
@@ -16726,7 +16728,7 @@ index ae9b2af..c28a4c6 100644
                  const auto [from_x, from_y] = *foe.knocked_from;
                  const float dx = player.x - from_x, dy = player.y - from_y, distance = std::max(std::hypot(dx, dy), 0.01f);
                  if (const float next_x = player.x + dx / distance, next_y = player.y + dy / distance; !level->unit_blocked(next_x, next_y, player.shape)) {
-@@ -4238,7 +5499,9 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4238,7 +5501,9 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
                      int length = calc(*skill, skill->auralen, foes[k].cursed.level);
                      if (const int divisor = game_data->curse_divisor[std::size_t(std::clamp(game_difficulty, 0, 2))]; divisor != 0 && (skill->auratarget == "dimvision" || skill->auratarget == "terror"))
                          length /= divisor;
@@ -16737,7 +16739,7 @@ index ae9b2af..c28a4c6 100644
                      d2d::log::info("{} cursed: {} level {}", k ? "the merc" : "the player", skill->name, foes[k].cursed.level);
                  }
              for (std::size_t k = 0; k < 2; ++k)
-@@ -4246,11 +5509,13 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4246,11 +5511,13 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
                      if (now_ms >= marks[k].until) d2d::log::info("{} marked: {}", k ? "the merc" : "the player", skill->auratarget);
                      marks[k] = { skill->id, foes[k].marked.level, now_ms + std::uint32_t(std::max(calc(*skill, skill->auralen, foes[k].marked.level), 5)) * 40 };
                  }
@@ -16752,7 +16754,7 @@ index ae9b2af..c28a4c6 100644
              for (int landed = 0; landed < foe.hits; ++landed) wear_armor();
              foe.damage = absorb(foe);
              foe.damage += int(self_hurt >> 8);
-@@ -4258,16 +5523,15 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4258,16 +5525,15 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
              using namespace d2d::d2s;
              bool died = false;
              if (foe.damage > 0 && !dead()) {                    // a dead player takes no more (no second death)
@@ -16772,7 +16774,7 @@ index ae9b2af..c28a4c6 100644
          }
          if (!in_moor) {                                      // pets follow the player about camp
              const auto save_class = std::size_t(std::max(character.character_class, 0));
-@@ -4278,6 +5542,8 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
+@@ -4278,6 +5544,8 @@ auto Fight::world(bool in_moor, std::uint32_t now_ms, float elapsed, const Crowd
                  }
          }
          if (merc && merc_npc) merc_turn(now_ms, elapsed, crowd, !in_moor);
@@ -16781,7 +16783,7 @@ index ae9b2af..c28a4c6 100644
      }
  
  auto Fight::monster_auras(std::vector<Foe>& foes, std::uint32_t now_ms) -> void {
-@@ -4318,8 +5584,8 @@ auto Fight::monster_auras(std::vector<Foe>& foes, std::uint32_t now_ms) -> void
+@@ -4318,8 +5586,8 @@ auto Fight::monster_auras(std::vector<Foe>& foes, std::uint32_t now_ms) -> void
              const int high = std::max(d2d::rules::elem_damage(game_data->skills, *skill, env, aura_monster.aura_lvl, true) >> 8, low);
              for (auto& foe : foes)
                  if (foe.alive && in_range(foe.x, foe.y)) {
@@ -16792,7 +16794,7 @@ index ae9b2af..c28a4c6 100644
                  }
          }
      }
-@@ -4371,8 +5637,231 @@ auto Fight::rooms_up(const Level& here, float x, float y, bool arrived) -> void
+@@ -4371,8 +5639,231 @@ auto Fight::rooms_up(const Level& here, float x, float y, bool arrived) -> void
              const auto& region = std::size_t(grown->id) < spawning.regions.size() ? spawning.regions[std::size_t(grown->id)] : d2d::rules::Region{};
              auto made = spawn_monsters(*game_data, std::span(spawns).subspan(from), region, rng, game_difficulty);
              auto& into = grown == mon_level ? monsters : kept[grown];
