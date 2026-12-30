@@ -417,6 +417,10 @@ target_include_directories(d2-fight-lifetime-soak-test PRIVATE src)
 target_link_libraries(d2-fight-lifetime-soak-test PRIVATE game dcc)
 add_game_data_test(fight-lifetime-soak d2-fight-lifetime-soak-test)
 
+add_executable(d2-vampire-spiderlay-ai-test tests/vampire_spiderlay_ai.cpp src/disc_stream.cpp)
+target_link_libraries(d2-vampire-spiderlay-ai-test PRIVATE game)
+add_game_data_test(vampire-spiderlay-ai d2-vampire-spiderlay-ai-test)
+
 add_executable(d2-combat-feedback-test tests/combat_feedback.cpp src/disc_stream.cpp)
 target_include_directories(d2-combat-feedback-test PRIVATE src)
 target_link_libraries(d2-combat-feedback-test PRIVATE game dcc)
