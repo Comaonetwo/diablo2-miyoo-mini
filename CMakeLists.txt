@@ -443,6 +443,11 @@ add_executable(d2-freeze-target-item-test tests/freeze_target_item.cpp src/disc_
 target_link_libraries(d2-freeze-target-item-test PRIVATE game)
 add_game_data_test(freeze-target-item d2-freeze-target-item-test)
 
+add_executable(d2-monster-chill-velocity-caps-test tests/monster_chill_velocity_caps.cpp src/disc_stream.cpp)
+target_link_libraries(d2-monster-chill-velocity-caps-test PRIVATE game)
+target_compile_options(d2-monster-chill-velocity-caps-test PRIVATE -UNDEBUG)
+add_game_data_test(monster-chill-velocity-caps d2-monster-chill-velocity-caps-test)
+
 add_executable(d2-act5-quest-fixes-test tests/act5_quest_fixes.cpp src/disc_stream.cpp)
 target_link_libraries(d2-act5-quest-fixes-test PRIVATE game)
 add_game_data_test(act5-quest-fixes d2-act5-quest-fixes-test)
