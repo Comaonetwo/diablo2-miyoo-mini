@@ -14,25 +14,27 @@ using namespace d2d::rules;
 int main() try {
     // Piecewise breakpoints of the 5-segment LoD 1.14d formula in
     // open_wounds_per_sec(): segments start at clvl 1, 15, 31, 46, 61.
-    // Expected values are the formula's raw value * 25 / 256 (integer
-    // truncation), halved again for boss and/or ranged targets, in the
-    // order {normal, boss, ranged, boss+ranged}:
+    // Expected values are raw * 25 / (256 * mult), where mult is:
+    //   1 (normal monster, melee or ranged)
+    //   2 (boss/unique/champ monster, melee or ranged)
+    //   4 (player_like melee)
+    //   8 (player_like ranged)
     //   clvl < 15:  9*clvl + 31
     //   clvl < 31: 18*clvl - 104
     //   clvl < 46: 27*clvl - 374
     //   clvl < 61: 36*clvl - 779
     //   else:       45*clvl - 1319
     const std::array<std::pair<int, std::array<int, 4>>, 10> expected{{
-        {1,  {3,   1,   1,  0}},
-        {15, {16,  8,   8,  4}},
-        {16, {17,  8,   8,  4}},
-        {30, {42,  21,  21, 10}},
-        {31, {45,  22,  22, 11}},
-        {45, {82,  41,  41, 20}},
-        {46, {85,  42,  42, 21}},
-        {60, {134, 67,  67, 33}},
-        {61, {139, 69,  69, 34}},
-        {99, {306, 153, 153, 76}},
+        {1,  {3,   1,   0,  0}},
+        {15, {16,  8,   4,  2}},
+        {16, {17,  8,   4,  2}},
+        {30, {42,  21,  10, 5}},
+        {31, {45,  22,  11, 5}},
+        {45, {82,  41,  20, 10}},
+        {46, {85,  42,  21, 10}},
+        {60, {134, 67,  33, 16}},
+        {61, {139, 69,  34, 17}},
+        {99, {306, 153, 76, 38}},
     }};
     for (const auto& [clvl, values] : expected) {
         CHECK(open_wounds_per_sec(clvl) == values[0]);
@@ -41,7 +43,8 @@ int main() try {
         CHECK(open_wounds_per_sec(clvl, false, true) == values[0]);
         CHECK(open_wounds_per_sec(clvl, true, true) == values[1]);
         CHECK(open_wounds_per_sec(clvl, false, false, true) == values[2]);
-        // Boss and ranged halving are symmetric: same divisor either way.
+        CHECK(open_wounds_per_sec(clvl, false, true, true) == values[3]);
+        // Against monsters, ranged and melee share the same divisor.
         CHECK(open_wounds_per_sec(clvl, false, false) == open_wounds_per_sec(clvl, false, true));
         CHECK(open_wounds_per_sec(clvl, true, false) == open_wounds_per_sec(clvl, true, true));
     }
