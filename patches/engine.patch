@@ -3661,7 +3661,7 @@ index 7906cf1..09e4aad 100644
  }
 diff --git a/apps/d2d/merc_panel.hpp b/apps/d2d/merc_panel.hpp
 new file mode 100644
-index 0000000..0e84338
+index 0000000..49f0055
 --- /dev/null
 +++ b/apps/d2d/merc_panel.hpp
 @@ -0,0 +1,85 @@
@@ -3747,11 +3747,11 @@ index 0000000..0e84338
 +    const auto notice=d2d::game::merc_item_message(view.merc_notice);
 +    if(*notice)text(notice,92,438,250,36,true);
 +    else text(act==1?"Bows only":act==2?"Spears / polearms / javelins":act==3?"One-handed swords / shields":"Swords only",92,438,250,36,true);
-+    if(hover){auto lines=item_lines(scene,*hover,wearer.lvl,&wearer);draw_hover_text(f,scene,lines,hover_box[0],hover_box[0]+hover_box[2],hover_box[1]+hover_box[3],hover_box[1]);}
++    if(hover){auto lines=item_lines(scene,*hover,wearer.lvl,&wearer,&view.merc_items);draw_hover_text(f,scene,lines,hover_box[0],hover_box[0]+hover_box[2],hover_box[1]+hover_box[3],hover_box[1]);}
 +}
 +}
 diff --git a/apps/d2d/panels.cpp b/apps/d2d/panels.cpp
-index 85ab654..a5ba316 100644
+index 85ab654..cc383c4 100644
 --- a/apps/d2d/panels.cpp
 +++ b/apps/d2d/panels.cpp
 @@ -1,6 +1,10 @@
@@ -3782,6 +3782,15 @@ index 85ab654..a5ba316 100644
      };
      const d2d::d2s::Item* hover = nullptr;
      std::array<int, 4> hover_box{};
+@@ -75,7 +82,7 @@ void draw_inventory(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
+         if (mouse_x >= rect[0] && mouse_x < rect[0] + rect[2] && mouse_y >= rect[1] && mouse_y < rect[1] + rect[3]) { hover = &item; hover_box = rect; }
+     }
+     if (hover) {
+-        auto lines = item_lines(scene, *hover, wearer ? wearer->lvl : 1, wearer);
++        auto lines = item_lines(scene, *hover, wearer ? wearer->lvl : 1, wearer, &items);
+         if (price && *price) lines.push_back({ (*price)(*hover), kTxtWhite });
+         draw_hover_text(framebuffer, scene, lines, hover_box[0], hover_box[0] + hover_box[2],
+                         hover_box[1] + hover_box[3], hover_box[1]);
 @@ -94,6 +101,12 @@ int stat_button_at(int mouse_x, int mouse_y) {
  void draw_char_panel(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const d2d::d2s::Stats& stats,
                       const PanelStats& panel,
@@ -4006,6 +4015,15 @@ index 85ab654..a5ba316 100644
      const auto& pal = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
      if (art.frames_per_direction() >= 4) {
          const auto& frame = art.frame(0, 0);
+@@ -455,7 +514,7 @@ void draw_storage(std::vector<std::uint8_t>& framebuffer, const Scene& scene, co
+         const auto& frame = scene.transmute_button.frame(0, transmute_down ? 1 : 0);
+         blit_sprite(framebuffer, frame, pal, kCharPanelX + 0x90, cube_bottom(scene) - 0xbc - int(frame.height) + 1);
+     }
+-    if (hover) draw_hover_text(framebuffer, scene, item_lines(scene, *hover, wearer ? wearer->lvl : 1, wearer), hover_box[0], hover_box[0] + hover_box[2], hover_box[1] + hover_box[3], hover_box[1]);
++    if (hover) draw_hover_text(framebuffer, scene, item_lines(scene, *hover, wearer ? wearer->lvl : 1, wearer, &items), hover_box[0], hover_box[0] + hover_box[2], hover_box[1] + hover_box[3], hover_box[1]);
+ }
+ 
+ namespace {
 @@ -481,6 +540,7 @@ void shade(std::vector<std::uint8_t>& framebuffer, const std::array<int, 4>& box
  void draw_trade(std::vector<std::uint8_t>& framebuffer, const Scene& scene, int state, const std::string& with, const std::string& our_name,
                  const std::vector<d2d::d2s::Item>& theirs, const std::vector<d2d::d2s::Item>& ours, std::uint32_t their_gold,
@@ -4014,10 +4032,11 @@ index 85ab654..a5ba316 100644
      const auto& pal = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
      auto centred = [&](const std::array<int, 4>& box, const std::string& text) {
          scene.font.draw(framebuffer, kScreenWidth, kScreenHeight, pal, (box[0] + box[2]) / 2 - scene.font.measure(text) / 2,
-@@ -560,6 +620,14 @@ void draw_belt(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const
+@@ -560,7 +620,15 @@ void draw_belt(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const
          }
          if (mouse_x >= box[0] && mouse_x <= box[1] && mouse_y >= box[2] && mouse_y <= box[3]) { hover = &item; hover_box = box; }
      }
+-    if (hover) draw_hover_text(framebuffer, scene, item_lines(scene, *hover, wearer ? wearer->lvl : 1, wearer), hover_box[0], hover_box[1] + 1, hover_box[3] + 1, hover_box[2]);
 +    if(popup){
 +        const d2d::font::TextScaleScope fixed(100);
 +        const auto& font=scene.readable_font.glyph_count()?scene.readable_font:scene.font;
@@ -4026,9 +4045,10 @@ index 85ab654..a5ba316 100644
 +        for(int yy=y-2;yy<y+font.line_height()+2;++yy)for(int xx=x-4;xx<x+width+4;++xx)if(xx>=0&&xx<800&&yy>=0&&yy<600){auto* p=framebuffer.data()+(yy*800+xx)*4;p[0]=p[1]=p[2]=0;p[3]=255;}
 +        d2mini::draw_control_hint(font,framebuffer,pal,x,y,hint);
 +    }
-     if (hover) draw_hover_text(framebuffer, scene, item_lines(scene, *hover, wearer ? wearer->lvl : 1, wearer), hover_box[0], hover_box[1] + 1, hover_box[3] + 1, hover_box[2]);
++    if (hover) draw_hover_text(framebuffer, scene, item_lines(scene, *hover, wearer ? wearer->lvl : 1, wearer, &items), hover_box[0], hover_box[1] + 1, hover_box[3] + 1, hover_box[2]);
  }
  
+ int automap_cel(const Scene& scene, const Level& level, int orientation, int main, int sub, std::uint32_t hash) {
 @@ -592,6 +660,7 @@ void load_automap(Automap& automap, const std::filesystem::path& dir, const std:
      const auto file = d2d::d2s::automap_file(dir, name, map_seed);
      if (file.empty()) return;
@@ -18099,7 +18119,7 @@ index 38ac389..9b894d1 100644
      if (placement != layout.end())
          for (const auto& other_placement : layout)
 diff --git a/components/game/gamedata.hpp b/components/game/gamedata.hpp
-index d1a0c24..2f5d5ae 100644
+index d1a0c24..af4f3ca 100644
 --- a/components/game/gamedata.hpp
 +++ b/components/game/gamedata.hpp
 @@ -111,6 +111,7 @@ struct Npc {
@@ -18304,7 +18324,7 @@ index d1a0c24..2f5d5ae 100644
                  int colour = item_colours.of(item.quality, item.unique_id, item.set_id, item.prefix, item.suffix, item.affixes, item.class_affix,
                                          item.socketed && !item.socketed_items.empty() ? item.socketed_items[0].code : std::string{});
                  if (const auto piece = item_pieces.find(item.code); piece != item_pieces.end() && item_types)
-@@ -452,16 +544,28 @@ struct GameData {
+@@ -452,21 +544,33 @@ struct GameData {
      // Decode the levels' tile pixels (the client draws them); a headless
      // server keeps only the tiles' headers and walk flags.
      bool tile_pixels = false;
@@ -18334,6 +18354,12 @@ index d1a0c24..2f5d5ae 100644
      // String keys for item names, indexed the way the save's IDs are (see
      // item_lines): uniques/sets by row without separators, magic affixes by
      // raw row, rare names by raw row, runewords by RunewordN rank.
+     struct ItemNames {
+-        std::vector<std::string> unique, set, prefix, suffix, rare_pre, rare_suf, runeword;
++        std::vector<std::string> unique, set, set_title, prefix, suffix, rare_pre, rare_suf, runeword;
+     } item_names;
+     // What the hover text (item_lines, FUN_0048dd90) reads off the items
+     // record by code: wclass (+0xc0), mindam/maxdam (+0xfe/+0xff),
 @@ -481,7 +585,6 @@ struct GameData {
          int spell_desc = 0, spell_calc = 0, spell_stat = -1;
      };
@@ -18472,7 +18498,7 @@ index d1a0c24..2f5d5ae 100644
  std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int id);
  void want_nearby(const GameData& game_data, const Level& level);
 diff --git a/components/game/gamedata_load.cpp b/components/game/gamedata_load.cpp
-index 959440a..f8f74aa 100644
+index 959440a..2a60779 100644
 --- a/components/game/gamedata_load.cpp
 +++ b/components/game/gamedata_load.cpp
 @@ -33,6 +33,7 @@
@@ -18806,7 +18832,15 @@ index 959440a..f8f74aa 100644
              }
          }
          const auto charstats_table = txt("CharStats");
-@@ -1080,10 +1165,11 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1065,6 +1150,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+     auto& item_names = game_data.item_names;
+     item_names.unique   = keys("UniqueItems", "index", false);
+     item_names.set      = keys("SetItems", "index", false);
++    item_names.set_title = keys("Sets", "name", false);
+     item_names.prefix   = keys("MagicPrefix", "Name", true);
+     {
+         auto pairs = [&](const char* file_name, const char* mul, const char* add, bool all) {
+@@ -1080,10 +1166,11 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          game_data.rules.suffix_cost = pairs("MagicSuffix", "multiply", "add", true);
          game_data.rules.unique_cost = pairs("UniqueItems", "cost mult", "cost add", false);
          game_data.rules.set_cost    = pairs("SetItems", "cost mult", "cost add", false);
@@ -18822,7 +18856,7 @@ index 959440a..f8f74aa 100644
              for (const auto& level : pairs(file_name, column, column, all)) target->push_back(level.first);
          // Item generation (components/rules generate_item / gamble_item).
          auto num = [](std::string_view text) { return std::atoi(std::string(text).c_str()); };
-@@ -1254,7 +1340,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1254,7 +1341,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          if (const auto difficulty_table = txt("DifficultyLevels"); difficulty_table.size() >= 3)
              for (std::size_t row = 0; row < 3; ++row)
                  game_data.rules.gamble_rates[row] = { num(difficulty_table.get(row, "GambleRare")), num(difficulty_table.get(row, "GambleSet")),
@@ -18831,7 +18865,7 @@ index 959440a..f8f74aa 100644
          if (auto bytes = mpqs.try_read(R"(data\global\excel\npc.txt)")) {
              const d2d::txt::Table table(*bytes);
              for (std::size_t row = 0; row < table.size(); ++row) {
-@@ -1285,6 +1371,21 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1285,6 +1372,21 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          std::ranges::sort(runewords);
          for (auto& [number, key] : runewords) item_names.runeword.push_back(std::move(key));
      }
@@ -18853,7 +18887,7 @@ index 959440a..f8f74aa 100644
      // inventory.txt "<Class>2" rows are the 800x600 layouts.
      const auto inv = txt("inventory");
      for (std::size_t row = 0; row < inv.size(); ++row) {
-@@ -1343,6 +1444,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1343,6 +1445,8 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                      class_skill.col = num(desc.get(found->second, "SkillColumn"));
                      class_skill.icon = num(desc.get(found->second, "IconCel"));
                      class_skill.name = std::string(desc.get(found->second, "str name"));
@@ -18862,7 +18896,7 @@ index 959440a..f8f74aa 100644
                  }
                  names.emplace_back(skills.get(row, "skill"));
                  list.push_back(std::move(class_skill));
-@@ -1421,7 +1524,10 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
+@@ -1421,7 +1525,10 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
          d2d::mpq::Stack mpqs;
          auto push = [&](const fs::path& path) {
              mpqs.push(path);
@@ -18874,7 +18908,7 @@ index 959440a..f8f74aa 100644
          };
          // 1.14d's patch layer ranks above everything (game.exe opens
          // patch_d2.mpq first). An explicit patch (d2d.cfg `patch =`, which
-@@ -1462,8 +1568,8 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
+@@ -1462,8 +1569,8 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
          // silent in load_scene and per-class loaders skip on miss.
          if (const auto d2char = find("d2char.mpq")) push(*d2char);
          // Sounds: expansion speech, speech, effects, music (Sounds.txt paths).
@@ -18885,7 +18919,7 @@ index 959440a..f8f74aa 100644
              if (const auto path = find(name)) push(*path);
          if (patched) check_patch_layer(mpqs);
  
-@@ -1503,10 +1609,21 @@ void load_game_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1503,10 +1610,21 @@ void load_game_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
      load_tables(game_data, mpqs);
  }
  
@@ -18909,7 +18943,7 @@ index 959440a..f8f74aa 100644
      place_act1(game_data, mpqs, *act1, map_seed);
      // The other levels build when they're first wanted (GameData::level).
      game_data.builder = std::make_shared<GameData::LevelBuilder>();
-@@ -1514,19 +1631,33 @@ void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t m
+@@ -1514,19 +1632,33 @@ void load_game_world(GameData& game_data, d2d::mpq::Stack& mpqs, std::uint32_t m
      load_npcs(game_data, mpqs);
      load_monsters(game_data, mpqs);
      load_skills(game_data, mpqs);
@@ -18944,7 +18978,7 @@ index 959440a..f8f74aa 100644
      } catch (const std::exception& error) {
          d2d::log::error("load_game_data: {}", error.what());
          return std::nullopt;
-@@ -1535,8 +1666,9 @@ std::optional<GameData> load_game_data(const fs::path& data_dir, const fs::path&
+@@ -1535,8 +1667,9 @@ std::optional<GameData> load_game_data(const fs::path& data_dir, const fs::path&
  }
  
  // A new game's seed and difficulty (the mazes' room counts, LvlMaze Rooms(N) / Rooms(H)).
@@ -18956,7 +18990,7 @@ index 959440a..f8f74aa 100644
      for (auto& [id, job] : game_data.builder->jobs) job.wait();
      game_data.builder->jobs.clear();
      game_data.difficulty = difficulty;                  // the builds read it (build_maze): after they're done
-@@ -1546,9 +1678,23 @@ void set_map_seed(GameData& game_data, std::uint32_t seed, int difficulty) {
+@@ -1546,9 +1679,23 @@ void set_map_seed(GameData& game_data, std::uint32_t seed, int difficulty) {
                  .night_ambience = old.night_ambience, .day_event = old.day_event, .night_event = old.night_event,
                  .event_delay = old.event_delay, .light = old.light, .rain = old.rain };
      game_data.town = std::move(town);
@@ -19011,7 +19045,7 @@ index e36285b..1adce43 100644
  // one row) without one — as the popup code picks it (0x49906b).
  inline int belt_index(const GameData& game_data, const std::vector<d2d::d2s::Item>& items) {
 diff --git a/components/game/item_text.hpp b/components/game/item_text.hpp
-index 38562ab..fb2755e 100644
+index 38562ab..47bab22 100644
 --- a/components/game/item_text.hpp
 +++ b/components/game/item_text.hpp
 @@ -108,7 +108,12 @@ inline std::vector<std::string> prop_lines(const GameData& game_data, std::vecto
@@ -19057,7 +19091,17 @@ index 38562ab..fb2755e 100644
  
  // An item's hover text as the client's FUN_0048dd90 (UI\inv.cpp) builds
  // it. The string is drawn bottom-up, so its segments, top line first:
-@@ -440,7 +425,7 @@ inline std::vector<TextLine> item_lines(const GameData& game_data, const d2d::d2
+@@ -290,7 +275,8 @@ inline int required_level(const GameData& game_data, const d2d::d2s::Item& item)
+ // damage (272/273), the gold quest-item line (FUN_00486670) or
+ // throwing-potion damage.
+ inline std::vector<TextLine> item_lines(const GameData& game_data, const d2d::d2s::Item& item, int clvl,
+-                                        const d2d::rules::Wearer* wearer = nullptr) {
++                                        const d2d::rules::Wearer* wearer = nullptr,
++                                        const std::vector<d2d::d2s::Item>* worn_items = nullptr) {
+     auto str = [&](std::string_view key) {
+         if (key.empty()) return std::string{};
+         const auto found = lookup_string(game_data, key);
+@@ -440,7 +426,7 @@ inline std::vector<TextLine> item_lines(const GameData& game_data, const d2d::d2
      // kind, each kind's label before its top line (FUN_004e6410).
      if (is_type("sock")) {
          out.push_back({ string_id(game_data, 11080), kTxtWhite });                            // "Can be Inserted into Socketed Items"
@@ -19066,7 +19110,7 @@ index 38562ab..fb2755e 100644
              out.push_back({ std::string{}, kTxtWhite });
              static constexpr std::pair<int, std::size_t> kKinds[4] = { { 11075, 0 }, { 11076, 1 }, { 11073, 1 }, { 11074, 2 } };
              for (const auto& [label, kind] : kKinds) {
-@@ -451,18 +436,19 @@ inline std::vector<TextLine> item_lines(const GameData& game_data, const d2d::d2
+@@ -451,18 +437,19 @@ inline std::vector<TextLine> item_lines(const GameData& game_data, const d2d::d2
              }
          }
      }
@@ -19089,6 +19133,90 @@ index 38562ab..fb2755e 100644
          const auto dex = required(info->second.req_dex), strength = required(info->second.req_str);
          if (info->second.req_dex && dex > 0) requirement(string_id(game_data, 3459) + space + std::to_string(dex), !wearer || (wearer->dex > 0 && wearer->dex >= dex));
          if (info->second.req_str && strength > 0) requirement(string_id(game_data, 3458) + space + std::to_string(strength), !wearer || (wearer->str > 0 && wearer->str >= strength));
+@@ -494,6 +481,83 @@ inline std::vector<TextLine> item_lines(const GameData& game_data, const d2d::d2
+         if (item.socketed) text += (item.ethereal ? ", " : "") + string_id(game_data, 3453) + " (" + std::to_string(item.sockets) + ")";
+         out.push_back({ text, kTxtBlue });
+     }
++    // Set item partial bonuses (green), set partial/full bonuses (gold), and
++    // set title + piece checklist (green if worn, red if missing).
++    if (item.quality == 5 && !unid && item.set_id >= 0 && std::size_t(item.set_id) < game_data.rules.sets.size()) {
++        const auto& rules = game_data.rules;
++        const int set_idx = rules.sets[std::size_t(item.set_id)].set;
++        if (set_idx >= 0 && std::size_t(set_idx) < rules.set_bonuses.size()) {
++            auto is_worn_set_piece = [&](const d2d::d2s::Item& piece, int want_id) {
++                return piece.location == d2d::d2s::item_location::kEquipped
++                    && piece.slot >= d2d::d2s::body_location::kFirst
++                    && piece.slot <= d2d::d2s::body_location::kLast
++                    && piece.quality == 5
++                    && piece.set_id == want_id
++                    && !d2d::rules::broken(piece);
++            };
++            auto piece_is_worn = [&](int set_id) {
++                if (!worn_items) return false;
++                for (const auto& piece : *worn_items)
++                    if (is_worn_set_piece(piece, set_id)) return true;
++                return false;
++            };
++            int piece_count = 0;
++            if (worn_items) {
++                for (std::size_t id = 0; id < rules.sets.size(); ++id)
++                    if (rules.sets[id].set == set_idx && piece_is_worn(int(id)))
++                        ++piece_count;
++            }
++            if (piece_count >= 2 && !item.set_props.empty()) {
++                std::vector<d2d::d2s::ItemProp> active_green;
++                std::size_t offset = 0, list = 0;
++                for (int bit = 0; bit < 5; ++bit) {
++                    if (!(item.set_lists >> bit & 1) || list >= item.set_list_sizes.size()) continue;
++                    const std::size_t size = std::min(item.set_list_sizes[list++], item.set_props.size() - offset);
++                    if (piece_count >= bit + 2)
++                        active_green.insert(active_green.end(),
++                                            item.set_props.begin() + std::ptrdiff_t(offset),
++                                            item.set_props.begin() + std::ptrdiff_t(offset + size));
++                    offset += size;
++                }
++                for (auto& gline : prop_lines(game_data, std::move(active_green), clvl))
++                    out.push_back({ std::move(gline), kTxtGreen });
++            }
++            const auto& bonus = rules.set_bonuses[std::size_t(set_idx)];
++            if (piece_count >= 2) {
++                std::vector<d2d::d2s::ItemProp> set_lines_props;
++                d2d::rules::Rng rng;
++                const int partial = std::max(0, std::min(piece_count, bonus.pieces - 1) * 2 - 2);
++                for (int index = 0; index < partial && std::size_t(index) < bonus.partial.size(); ++index)
++                    if (!bonus.partial[std::size_t(index)].code.empty()) {
++                        auto mod = bonus.partial[std::size_t(index)];
++                        mod.max = mod.min;
++                        d2d::rules::apply_mod(rules, mod, set_lines_props, rng);
++                    }
++                if (piece_count >= bonus.pieces)
++                    for (auto mod : bonus.full)
++                        if (!mod.code.empty()) {
++                            mod.max = mod.min;
++                            d2d::rules::apply_mod(rules, mod, set_lines_props, rng);
++                        }
++                if (!set_lines_props.empty()) {
++                    out.push_back({ std::string{}, kTxtWhite });
++                    for (auto& sline : prop_lines(game_data, std::move(set_lines_props), clvl))
++                        out.push_back({ std::move(sline), kTxtGold });
++                }
++            }
++            const std::string title = str(name_at(names.set_title, set_idx));
++            if (!title.empty()) {
++                out.push_back({ std::string{}, kTxtWhite });
++                out.push_back({ title, kTxtGold });
++                for (std::size_t id = 0; id < rules.sets.size(); ++id) {
++                    if (rules.sets[id].set != set_idx) continue;
++                    const std::string piece_name = str(name_at(names.set, int(id)));
++                    if (!piece_name.empty())
++                        out.push_back({ piece_name, piece_is_worn(int(id)) ? kTxtGreen : kTxtRed });
++                }
++            }
++        }
++    }
+     return out;
+ }
+ }  // namespace d2d::game
 diff --git a/components/game/loot.hpp b/components/game/loot.hpp
 index f99e183..b52aa48 100644
 --- a/components/game/loot.hpp
