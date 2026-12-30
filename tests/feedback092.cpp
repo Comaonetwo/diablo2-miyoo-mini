@@ -13,6 +13,7 @@ static void return_belt_cases(World& w){
  auto copy=c.items[0];w.apply(cmd::ReturnBelt{123},1040);CHECK(c.items.size()==1&&c.items[0].column==copy.column&&c.items[0].row==copy.row);
  c.items.clear();for(int y=0;y<4;++y)for(int x=0;x<10;++x){auto i=potion;i.id=200+y*10+x;i.location=item_location::kStored;i.panel=item_panel::kInventory;i.column=x;i.row=y;c.items.push_back(i);}c.items.push_back(potion);
  w.apply(cmd::ReturnBelt{123},1080);CHECK(c.items.size()==41&&c.items.back().location==item_location::kBelt&&!w.held);
+ c.items={potion};w.apply(cmd::ReturnBelt{123},1100);CHECK(c.items.size()==1&&c.items[0].location==item_location::kStored&&c.items[0].panel==item_panel::kInventory&&c.items[0].column==0&&c.items[0].row==0);
  c.items={potion};w.held=copy;w.apply(cmd::ReturnBelt{123},1120);CHECK(c.items[0].location==item_location::kBelt&&w.held->uid==456);w.held.reset();
  c.stats.values[kLife]=0;w.fight.pmode=kModeDT;w.apply(cmd::ReturnBelt{123},1160);CHECK(c.items[0].location==item_location::kBelt);c.stats.values[kLife]=256000;w.fight.pmode=1;
  puts("PASS belt transfer: identity, protocol, upper row, repeated command, full inventory, held/dead guards");
