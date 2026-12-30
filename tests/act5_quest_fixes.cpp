@@ -116,6 +116,40 @@ int main(int argc, char** argv) try {
     CHECK(rules::quest::bit(w.quests(), rules::kRescueBarbariansQuest, 2));
     std::puts("PASS: Q2 ranged prisondoor kill (>14 cells) opens pen and spawns barbarians");
 
+    // 5. Act V Q35-Q40 completed quest log strings distinguish this game (3726)
+    //    from a previous game (3728), matching Acts I-IV.
+    for (int q = rules::kFirstAct5Quest; q <= rules::kEveOfDestructionQuest; ++q) {
+        d2d::rules::QuestBits bits{};
+        rules::quest::set(bits, q, 0);
+        const auto prev = rules::quest_text(bits, q, {});
+        CHECK(prev.string == 3728 && prev.shown == 0 && !prev.marks);
+        rules::quest::set(bits, q, 13);
+        const auto current = rules::quest_text(bits, q, {});
+        CHECK(current.string == 3726 && current.shown == 0 && !current.marks);
+    }
+    std::puts("PASS: Act V Q35-Q40 completion text distinguishes current game (3726) vs previous game (3728)");
+
+    // 6. Q38 (Betrayal of Harrogath): after Nihlathak is defeated (bit 1),
+    //    Anya offers her personalize reward speech (20148) once and sets bit 4.
+    const Level* harrogath = gd->level(rules::level_ids::kHarrogath);
+    CHECK(harrogath != nullptr);
+    w.arrive(harrogath, harrogath->start.first, harrogath->start.second, "harrogath-q38");
+    rules::quest::set(w.quests(), rules::kBetrayalOfHarrogathQuest, 0, false);
+    rules::quest::set(w.quests(), rules::kBetrayalOfHarrogathQuest, 1, true);
+    rules::quest::set(w.quests(), rules::kBetrayalOfHarrogathQuest, 4, false);
+    rules::quest::set(w.quests(), rules::kBetrayalOfHarrogathQuest, 13, true);
+    CHECK(w.act5_alert(rules::monster_ids::kAnya));
+    msgs.clear();
+    w.act5_talk(msgs, rules::monster_ids::kAnya);
+    CHECK(std::ranges::any_of(msgs, [](const rules::QuestMsg& m) { return m.string == 20148 && m.greet; }));
+    w.act5_said(rules::monster_ids::kAnya, 20148, harrogath->start.first, harrogath->start.second);
+    CHECK(rules::quest::bit(w.quests(), rules::kBetrayalOfHarrogathQuest, 4));
+    CHECK(!rules::quest::bit(w.quests(), rules::kBetrayalOfHarrogathQuest, 0));
+    msgs.clear();
+    w.act5_talk(msgs, rules::monster_ids::kAnya);
+    CHECK(!std::ranges::any_of(msgs, [](const rules::QuestMsg& m) { return m.string == 20148; }));
+    std::puts("PASS: Anya offers Q38 reward speech (20148) once and marks bit 4");
+
     std::puts("PASS: all Act V quest softlock & reward invariants verified");
     return 0;
 } catch (const std::exception& e) {
