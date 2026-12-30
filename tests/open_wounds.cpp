@@ -31,11 +31,15 @@ int main(int argc, char** argv) try {
     CHECK(d2d::rules::open_wounds_per_sec(99) == 306);
     CHECK(d2d::rules::open_wounds_per_sec(99, false, false) == 306);
     CHECK(d2d::rules::open_wounds_per_sec(99, true, false) == 153);
-    CHECK(d2d::rules::open_wounds_per_sec(99, false, true) == 153);
-    CHECK(d2d::rules::open_wounds_per_sec(99, true, true) == 76);
+    CHECK(d2d::rules::open_wounds_per_sec(99, false, true) == 306);
+    CHECK(d2d::rules::open_wounds_per_sec(99, true, true) == 153);
+    CHECK(d2d::rules::open_wounds_per_sec(99, false, false, true) == 76);
+    CHECK(d2d::rules::open_wounds_per_sec(99, false, true, true) == 38);
     CHECK(d2d::rules::open_wounds_per_sec(61, false, false) == 139);
-    CHECK(d2d::rules::open_wounds_per_sec(61, true, true) == 34);
-    std::puts("PASS 1: open_wounds_per_sec scales 1x / 1/2x / 1/4x for boss and ranged");
+    CHECK(d2d::rules::open_wounds_per_sec(61, true, true) == 69);
+    CHECK(d2d::rules::open_wounds_per_sec(61, false, false, true) == 34);
+    CHECK(d2d::rules::open_wounds_per_sec(61, false, true, true) == 17);
+    std::puts("PASS 1: open_wounds_per_sec scales 1x normal, 1/2x boss (melee/ranged), 1/4x PvP melee, 1/8x PvP ranged");
 
     // 2. player_blow propagates swing.ranged into Blow::ranged.
     {
@@ -85,8 +89,8 @@ int main(int argc, char** argv) try {
 
         w.fight.land(0, b_ranged, true, 1040);
         w.fight.land(1, b_ranged, true, 1040);
-        CHECK(std::fabs(w.fight.monsters[0].bleed_rate - 0.153) < 1e-6);
-        CHECK(std::fabs(w.fight.monsters[1].bleed_rate - 0.076) < 1e-6);
+        CHECK(std::fabs(w.fight.monsters[0].bleed_rate - 0.306) < 1e-6);
+        CHECK(std::fabs(w.fight.monsters[1].bleed_rate - 0.153) < 1e-6);
 
         // Mercenary at level 30 uses merc_st.level (42 HP/sec melee normal, 21 boss, 10 boss ranged).
         w.fight.merc.emplace(make_monster(d, zombie_row, 20.f, 21.f, rng, 0));
