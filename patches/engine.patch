@@ -23494,7 +23494,7 @@ index 8bebca4..5c38dce 100644
  
  }  // namespace d2d::rules::monster_ids
 diff --git a/components/rules/monsters.hpp b/components/rules/monsters.hpp
-index bab9092..091aad8 100644
+index bab9092..4351a64 100644
 --- a/components/rules/monsters.hpp
 +++ b/components/rules/monsters.hpp
 @@ -264,6 +264,7 @@ bool room_spot(SpawnRoom& room, Fits&& fits, Near&& near_entrance, int& spot_x,
@@ -23520,7 +23520,7 @@ index bab9092..091aad8 100644
  inline bool traced_ai(std::string_view ai_name) {
 -    static constexpr std::array<std::string_view, 67> kTraced{ "Skeleton", "Zombie", "Bighead", "BloodHawk", "Brute", "Wraith", "Goatman",
 -                                                               "CorruptRogue", "QuillRat", "CorruptArcher", "CorruptLancer", "SkeletonBow", "Fallen", "FallenShaman", "FoulCrowNest",
-+    static constexpr std::array<std::string_view, 82> kTraced{ "Skeleton", "Zombie", "Bighead", "BloodHawk", "Brute", "Wraith", "Goatman",
++    static constexpr std::array<std::string_view, 91> kTraced{ "Skeleton", "Zombie", "Bighead", "BloodHawk", "Brute", "Wraith", "Goatman",
 +                                                               "CorruptRogue", "QuillRat", "CorruptArcher", "CorruptLancer", "SkeletonBow", "Fallen", "FallenShaman", "FoulCrowNest", "Sarcophagus", "DesertTurret",
                                                                 "BloodRaven", "SkeletonMage", "GargoyleTrap", "Arach", "Vampire", "Fetish", "Griswold", "Smith",
                                                                 "Duriel", "Swarm", "PinHead", "Mummy", "SandLeaper", "ClawViper", "PantherWoman", "PantherJavelin",
@@ -23529,11 +23529,11 @@ index bab9092..091aad8 100644
                                                                 "Mosquito", "ThornHulk", "ZakarumZealot", "ZakarumPriest", "FrogDemon", "Tentacle", "TentacleHead",
                                                                 "FetishShaman", "HighPriest", "Hydra", "FetishBlowgun", "Mephisto", "WillOWisp",
 -                                                               "VileMother", "VileDog", "FingerMage", "Regurgitator", "DoomKnight", "AbyssKnight", "OblivionKnight", "Megademon", "Izual", "Diablo", "TrappedSoul" };
-+                                                               "VileMother", "VileDog", "FingerMage", "Regurgitator", "DoomKnight", "AbyssKnight", "OblivionKnight", "Megademon", "Izual", "Diablo", "TrappedSoul", "MosquitoNest", "ArcaneTower", "NpcBarb", "FrozenHorror", "BloodLord", "Imp", "BaalCrab", "BaalCrabClone", "BaalMinion", "BaalTentacle", "SuccubusWitch", "Overseer", "Nihlathak" };
++                                                               "VileMother", "VileDog", "FingerMage", "Regurgitator", "DoomKnight", "AbyssKnight", "OblivionKnight", "Megademon", "Izual", "Diablo", "TrappedSoul", "MosquitoNest", "ArcaneTower", "NpcBarb", "FrozenHorror", "BloodLord", "Imp", "BaalCrab", "BaalCrabClone", "BaalMinion", "BaalTentacle", "SuccubusWitch", "Overseer", "Nihlathak", "Succubus", "ClawViperEx", "SiegeBeast", "DeathMauler", "ReanimatedHorde", "SuicideMinion", "Minion", "QuillMother", "FlyingScimitar" };
      return std::ranges::contains(kTraced, ai_name);
  }
  
-@@ -1398,6 +1399,145 @@ Think mon_think(std::string_view ai_name, const ThinkIn& input, Rng& rng, Away&&
+@@ -1398,6 +1399,213 @@ Think mon_think(std::string_view ai_name, const ThinkIn& input, Rng& rng, Away&&
          }
          return { MonAct::idle, int(rng.next() % 10) + 20 };
      }
@@ -23642,6 +23642,74 @@ index bab9092..091aad8 100644
 +        if (input.in_melee && away(8, true)) return { MonAct::none };
 +        return roll() < aip[0] ? walk : Think{ MonAct::idle, aip[5] };
 +    }
++    // Act V Succubus (8 rows: succubus1..5; modes A1, WL, S2; aip=[90,50,50,15,15,15]).
++    // Casts Defense Curse (skill 2) or Blood Mana (skill 3) when clear and within 25;
++    // retreats from melee; fires ranged bolt (A1) at range; walks/idles by aip[0]/aip[5].
++    if (ai_name == "Succubus") {
++        if (input.in_melee && away(8, true)) return { MonAct::none };
++        if (input.line_clear && input.dist <= 25) {
++            if (!input.skill_state && input.skill[2] && roll() < aip[4]) return { MonAct::skill, 2 };
++            if (input.skill[3] && roll() < aip[5]) return { MonAct::skill, 3 };
++            if (roll() < aip[1]) return { MonAct::a1 };
++        }
++        return roll() < aip[0] ? walk : Think{ MonAct::idle, std::max(aip[3], 10) };
++    }
++    // Act V SiegeBeast (5 rows: siegebeast1..5; modes A1, A2, WL; sk=[Stomp, Charge]).
++    // Charges when out of melee within aip[3] if Charge (skill 1) is available;
++    // swings A1 or stomps (A2/skill 0) in melee; otherwise advances toward the target.
++    if (ai_name == "SiegeBeast") {
++        if (input.in_melee) {
++            if (roll() < aip[0]) return input.skill[0] && roll() < aip[4] ? Think{ MonAct::a2 } : Think{ MonAct::a1 };
++            return Think{ MonAct::idle, std::max(aip[2], 8) };
++        }
++        if (input.skill[1] && input.dist <= std::max(aip[3], 15) && input.line_clear && roll() < aip[1])
++            return { MonAct::skill, 1 };
++        return roll() < std::max(aip[5], 50) ? walk : Think{ MonAct::idle, 10 };
++    }
++    // Act V DeathMauler (6 rows: deathmauler1..6; modes A1, A2, WL; aip=[75,65,15,50]).
++    // Melee A1 in close; DeathMaul tentacle burst (A2) within aip[2] when clear;
++    // otherwise closes distance or pauses briefly.
++    if (ai_name == "DeathMauler") {
++        if (input.in_melee) return roll() < aip[0] ? Think{ MonAct::a1 } : Think{ MonAct::idle, 10 };
++        if (input.line_clear && input.dist <= std::max(aip[2], 15) && roll() < aip[1]) return { MonAct::a2 };
++        return roll() < std::max(aip[3], 50) ? walk : Think{ MonAct::idle, 12 };
++    }
++    // Act V ReanimatedHorde (6 rows: reanimatedhorde1..6; modes A1, A2, WL, RN, S1).
++    // Uses Charge (skill 1) when out of melee within aip[2]; A1/A2 in melee;
++    // closes distance at walk/run pace otherwise.
++    if (ai_name == "ReanimatedHorde") {
++        if (input.in_melee) return roll() < aip[0] ? a1_or_a2(aip[1]) : Think{ MonAct::idle, 10 };
++        if (input.skill[1] && input.dist <= std::max(aip[2], 12) && input.line_clear && roll() < aip[3])
++            return { MonAct::skill, 1 };
++        return roll() < std::max(aip[5], 65) ? walk : Think{ MonAct::idle, 12 };
++    }
++    // Act V SuicideMinion (8 rows: suicideminion1..8; modes WL, S1; no A1/A2).
++    // Rushes straight toward its target and dies (detonating) upon reaching melee.
++    if (ai_name == "SuicideMinion") {
++        if (input.in_melee) return { MonAct::die };
++        return walk;
++    }
++    // Act V Minion (11 rows: minion1..11; modes A1, A2, WL, RN; aip=[70,15,50,15,50]).
++    // Aggressive pack fighter: A1/A2 in melee, closes distance rapidly otherwise.
++    if (ai_name == "Minion") {
++        if (input.in_melee) return roll() < aip[0] ? a1_or_a2(aip[1]) : Think{ MonAct::idle, 8 };
++        return roll() < std::max(aip[2], 50) ? walk : Think{ MonAct::idle, std::max(aip[3], 10) };
++    }
++    // Act V QuillMother (5 rows: quillbear1..5; modes A1, WL; aip=[60,50,16,15]).
++    // Fires/attacks with A1 within aip[2] when line is clear; wanders or walks otherwise.
++    if (ai_name == "QuillMother") {
++        if (input.in_melee) return { MonAct::a1 };
++        if (input.dist <= std::max(aip[2], 16) && input.line_clear && roll() < aip[0]) return { MonAct::a1 };
++        return roll() < aip[1] ? walk : think_wander(rng, std::max(aip[3], 4));
++    }
++    // Act II FlyingScimitar (1 row; modes A1, WL, S1; sk=[Charge]).
++    // Aggressive animated blade: A1 in melee, Charge or chase when out of melee.
++    if (ai_name == "FlyingScimitar") {
++        if (input.in_melee) return roll() < aip[0] ? Think{ MonAct::a1 } : Think{ MonAct::idle, 8 };
++        if (input.skill[0] && input.dist <= std::max(aip[2], 8) && input.line_clear && roll() < aip[1])
++            return { MonAct::skill, 0 };
++        return walk;
++    }
 +    if (ai_name == "FrozenHorror") {
 +        if (input.skill[0] && input.dist < input.skill_level && roll() < aip[2] && !input.state_c)
 +            return { MonAct::skill, 0 };
@@ -23679,6 +23747,15 @@ index bab9092..091aad8 100644
      // BloodRaven (59, FUN_005e6320; init FUN_005e6300 clears the flag):
      // past 45 stands 5; 50 or more from home (her command 10, set at her
      // first think) she heads back until within 5 (the flag: *command);
+@@ -1680,7 +1888,7 @@ Think mon_think(std::string_view ai_name, const ThinkIn& input, Rng& rng, Away&&
+     // goes off (2: 0x5b, else 0x5a); out of melee within aip2, aip1 % the
+     // charge (Skill1) if it can, its state on; else 50 % walks in, else
+     // stands aip5; in melee aip3 % swings (aip4 % A1), else stands aip5.
+-    if (ai_name == "ClawViper") {
++    if (ai_name == "ClawViper" || ai_name == "ClawViperEx") {
+         const int state_id = aip[5] == 2 ? 0x5b : 0x5a;
+         if (*input.state != 0 && aip[5] != 0) effect(ThinkEffect::state, state_id, 0);
+         const Think stand{ MonAct::idle, aip[4] };
 diff --git a/components/rules/montypes.hpp b/components/rules/montypes.hpp
 index c721e23..d78d691 100644
 --- a/components/rules/montypes.hpp

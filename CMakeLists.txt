@@ -417,6 +417,10 @@ target_include_directories(d2-fight-lifetime-soak-test PRIVATE src)
 target_link_libraries(d2-fight-lifetime-soak-test PRIVATE game dcc)
 add_game_data_test(fight-lifetime-soak d2-fight-lifetime-soak-test)
 
+add_executable(d2-act5-enemy-ais-test tests/act5_enemy_ais.cpp src/disc_stream.cpp)
+target_link_libraries(d2-act5-enemy-ais-test PRIVATE game)
+add_game_data_test(act5-enemy-ais d2-act5-enemy-ais-test)
+
 add_executable(d2-combat-feedback-test tests/combat_feedback.cpp src/disc_stream.cpp)
 target_include_directories(d2-combat-feedback-test PRIVATE src)
 target_link_libraries(d2-combat-feedback-test PRIVATE game dcc)
