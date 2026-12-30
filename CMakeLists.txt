@@ -425,6 +425,10 @@ add_executable(d2-act5-enemy-skills-test tests/act5_enemy_skills.cpp src/disc_st
 target_link_libraries(d2-act5-enemy-skills-test PRIVATE game)
 add_game_data_test(act5-enemy-skills d2-act5-enemy-skills-test)
 
+add_executable(d2-act5-wave5-ais-test tests/act5_wave5_ais.cpp src/disc_stream.cpp)
+target_link_libraries(d2-act5-wave5-ais-test PRIVATE game)
+add_game_data_test(act5-wave5-ais d2-act5-wave5-ais-test)
+
 add_executable(d2-combat-feedback-test tests/combat_feedback.cpp src/disc_stream.cpp)
 target_include_directories(d2-combat-feedback-test PRIVATE src)
 target_link_libraries(d2-combat-feedback-test PRIVATE game dcc)
