@@ -599,3 +599,7 @@ add_game_data_test(antidote-thawing d2-antidote-thawing-test)
 add_executable(d2-hit-flee-target-test tests/hit_flee_target.cpp src/disc_stream.cpp)
 target_link_libraries(d2-hit-flee-target-test PRIVATE game)
 add_game_data_test(hit-flee-target d2-hit-flee-target-test)
+
+add_executable(d2-quest-reward-panel-test tests/quest_reward_panel_refresh.cpp src/disc_stream.cpp)
+target_link_libraries(d2-quest-reward-panel-test PRIVATE game)
+add_game_data_test(quest-reward-panel-refresh d2-quest-reward-panel-test)
