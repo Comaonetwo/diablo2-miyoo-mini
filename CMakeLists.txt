@@ -421,6 +421,10 @@ add_executable(d2-dual-wield-isolation-test tests/dual_wield_isolation.cpp src/d
 target_link_libraries(d2-dual-wield-isolation-test PRIVATE game)
 add_game_data_test(dual-wield-isolation d2-dual-wield-isolation-test)
 
+add_executable(d2-shadow-dual-claw-isolation-test tests/shadow_dual_claw_isolation.cpp src/disc_stream.cpp)
+target_link_libraries(d2-shadow-dual-claw-isolation-test PRIVATE game)
+add_game_data_test(shadow-dual-claw-isolation d2-shadow-dual-claw-isolation-test)
+
 add_executable(d2-combat-feedback-test tests/combat_feedback.cpp src/disc_stream.cpp)
 target_include_directories(d2-combat-feedback-test PRIVATE src)
 target_link_libraries(d2-combat-feedback-test PRIVATE game dcc)
