@@ -599,3 +599,33 @@ add_game_data_test(antidote-thawing d2-antidote-thawing-test)
 add_executable(d2-hit-flee-target-test tests/hit_flee_target.cpp src/disc_stream.cpp)
 target_link_libraries(d2-hit-flee-target-test PRIVATE game)
 add_game_data_test(hit-flee-target d2-hit-flee-target-test)
+
+add_executable(d2-ingame-units-scratch-test tests/ingame_units_scratch.cpp)
+add_test(NAME ingame-units-scratch COMMAND d2-ingame-units-scratch-test "${CMAKE_CURRENT_SOURCE_DIR}")
+
+add_executable(d2-quest-log-scratch-test tests/quest_log_scratch.cpp)
+set_target_properties(d2-quest-log-scratch-test PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+target_include_directories(d2-quest-log-scratch-test PRIVATE work/sources/d2decomped/components/rules)
+add_test(NAME quest-log-scratch-reuse COMMAND d2-quest-log-scratch-test "${CMAKE_CURRENT_SOURCE_DIR}/work/sources/d2decomped/apps/d2d/panels.cpp")
+
+add_executable(d2-active-states-reuse-test tests/active_states_reuse.cpp)
+target_compile_definitions(d2-active-states-reuse-test PRIVATE D2_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME active-states-reuse COMMAND d2-active-states-reuse-test)
+
+  add_executable(d2-monster-door-reuse-test tests/monster_door_reuse.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-monster-door-reuse-test PRIVATE game)
+  add_test(NAME monster-door-scratch-reuse COMMAND d2-monster-door-reuse-test)
+
+add_executable(d2-town-pad-monsters-test tests/town_pad_monsters.cpp)
+target_compile_definitions(d2-town-pad-monsters-test PRIVATE TOWN_CPP_PATH="${CMAKE_CURRENT_SOURCE_DIR}/work/sources/d2decomped/apps/d2d/town.cpp")
+add_test(NAME town-pad-monsters-scratch COMMAND d2-town-pad-monsters-test)
+
+add_executable(d2-town-pad-transitions-scratch-test tests/town_pad_transitions_scratch.cpp)
+target_compile_definitions(d2-town-pad-transitions-scratch-test PRIVATE TOWN_CPP_PATH="${CMAKE_CURRENT_SOURCE_DIR}/work/sources/d2decomped/apps/d2d/town.cpp")
+add_test(NAME town-pad-transitions-scratch COMMAND d2-town-pad-transitions-scratch-test)
+
+add_executable(d2-pad-scratch-test tests/pad_scratch_reuse.cpp)
+add_test(NAME pad-scratch-reuse COMMAND d2-pad-scratch-test "${CMAKE_CURRENT_SOURCE_DIR}/work/sources/d2decomped/apps/d2d/town.cpp")
+
+add_executable(d2-town-pad-drops-scratch-test tests/town_pad_drops_scratch.cpp)
+add_test(NAME town-pad-drops-scratch-reuse COMMAND d2-town-pad-drops-scratch-test "${CMAKE_CURRENT_SOURCE_DIR}/work/sources/d2decomped/apps/d2d/town.cpp")
