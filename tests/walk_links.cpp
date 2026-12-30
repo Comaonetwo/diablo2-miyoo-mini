@@ -42,6 +42,16 @@ int main(int argc,char**argv)try{
  if(argc<2){puts("SKIP: owner archives required");return 0;}
  setenv("D2D_SERIAL_LOADING","1",1);unsetenv("D2D_PREFETCH");
  auto d=load_game_data(argv[1],std::filesystem::path(argv[1])/"LODPatch_114d.exe",3,false);CHECK(d);
+ // Returning GameData from load_game_data() under D2D_SERIAL_LOADING must not
+ // leave Blood Moor's nearby list pointing at a moved stack-local town.
+ {
+  const Level* moor=d->level(2);CHECK(moor);
+  for(const auto& near:moor->nearby)CHECK(near.level!=nullptr&&(near.level->id!=1||near.level==&d->town));
+  World fresh(&*d,-1,-1);fresh.character.character_class=4;fresh.character.stats.values[6]=fresh.character.stats.values[7]=256000;
+  fresh.arrive(&d->town,d->town.start.first,d->town.start.second,"serial return town");
+  fresh.arrive(moor,moor->start.first>0?moor->start.first:20.f,moor->start.second>0?moor->start.second:20.f,"serial return moor");
+  puts("PASS load_game_data serial return has no dangling town pointer");
+ }
  int traversed=0;
  for(unsigned seed:{3u,7u,12345u})for(auto [from,to]:std::array<std::pair<int,int>,8>{{{26,27},{27,26},{27,28},{28,27},{32,33},{33,32},{107,108},{108,107}}}){
   if(argc>2&&seed!=3u)continue; // bounded ARM smoke; native/sanitizer cover all three seeds
