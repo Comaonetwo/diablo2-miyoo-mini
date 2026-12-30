@@ -22,4 +22,21 @@ int main(){
   }
  }
  check(town_map_cells(75,0,0,0).empty());
+ // town_map_cells_into reuses a caller buffer with identical output.
+ std::vector<TownMapCell> reused;
+ reused.reserve(32);
+ for(int level:{40,103,109})for(int file:{0,1}){
+  town_map_cells_into(level,file,1016,1028,reused);
+  check(reused.capacity()==32);
+  const auto expected=town_map_cells(level,file,1016,1028);
+  check(reused.size()==expected.size());
+  for(std::size_t i=0;i<expected.size();++i)
+   check(reused[i].cel==expected[i].cel&&reused[i].x==expected[i].x&&reused[i].y==expected[i].y);
+ }
+ // A fresh buffer reserves only the needed capacity, and non-town levels clear it.
+ std::vector<TownMapCell> fresh;
+ town_map_cells_into(103,0,1016,1012,fresh);
+ check(fresh.size()==4&&fresh.capacity()>=4);
+ town_map_cells_into(75,0,0,0,fresh);
+ check(fresh.empty());
 }
