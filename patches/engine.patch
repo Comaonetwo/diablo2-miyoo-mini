@@ -19746,7 +19746,7 @@ index 0000000..bf04180
 +}
 +}
 diff --git a/components/game/world.cpp b/components/game/world.cpp
-index 1600791..899ce99 100644
+index 1600791..0c1f343 100644
 --- a/components/game/world.cpp
 +++ b/components/game/world.cpp
 @@ -1,12 +1,15 @@
@@ -21647,7 +21647,17 @@ index 1600791..899ce99 100644
                  }
                  player.walking = false; interact_npc = -1;
              } else if (!player.walking) {
-@@ -2318,7 +3387,8 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2298,7 +3367,8 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+             // faster run/walk's effective % (150 x v / (150 + v)) and chill's -50.
+             const int walk = std::max(game_data->walk_velocity[save_class], 1);
+             const int base = running && character.stats.values[d2d::d2s::kStamina] > 0 ? game_data->run_velocity[save_class] * 100 / walk : 100;
+-            const float vel = float(walk * std::max(base + d2d::rules::effective_speed(fight.player_combat.frw, 150) + fight.chill_rate(now_ms), 25)) / 100.f;
++            const int weight_penalty = d2d::rules::equipped_weight_penalty(game_data->rules, character.items);
++            const float vel = float(walk * d2d::rules::move_speed_pct(base, fight.player_combat.frw, weight_penalty, fight.chill_rate(now_ms))) / 100.f;
+             const float before_x = player.x, before_y = player.y;
+             player.walking = follow_path(*level, player, cells_per_sec(vel) * elapsed, crowd);
+             // The merc's think reads the player's footsteps (FUN_00580c20): walking or
+@@ -2318,7 +3388,8 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
          // The world goes on with the player dead (game.exe runs the rooms
          // around the corpse till the respawn): monsters see the dead player
          // as not alive (Fight::world) and think on.
@@ -21657,7 +21667,7 @@ index 1600791..899ce99 100644
          cain_step(now_ms, elapsed);
          for (const auto& neighbour : level->nearby) {           // over the edge, still in play
              auto& states = other_npcs[neighbour.level];
-@@ -2327,12 +3397,21 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2327,12 +3398,21 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
              npc_patrol(*game_data, *neighbour.level, states, { -1, -1, -1 }, now_ms, elapsed, Crowd{});
          }
          for (std::size_t i = 0; i < npc_states.size() && i < level->npcs.size(); ++i)
@@ -21680,7 +21690,7 @@ index 1600791..899ce99 100644
          if (!fight.dead()) {
              use_warp();
              if (fight.portal_due) { fight.portal_due = false; open_portal(now_ms); }
-@@ -2343,21 +3422,19 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2343,21 +3423,19 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
              }
              use_portal(now_ms);
          }
@@ -22623,7 +22633,7 @@ index 24fe663..e4da48a 100644
  
  }  // namespace d2d::mpq
 diff --git a/components/rules/combat.hpp b/components/rules/combat.hpp
-index 8843530..b3b53b4 100644
+index 8843530..90c6990 100644
 --- a/components/rules/combat.hpp
 +++ b/components/rules/combat.hpp
 @@ -39,28 +39,40 @@ using StatSum = std::array<std::int64_t, 512>;
@@ -22783,7 +22793,38 @@ index 8843530..b3b53b4 100644
      fighter.thorns = int(stat(kAttackerTakesDamage)); fighter.thorns_light = int(stat(kAttackerTakesLightningDamage)); fighter.thorns_pct = int(stat(kThornsPercent));
      fighter.life_regen = int(stat(kHitPointRegeneration)); fighter.mana_regen = int(stat(kManaRecoveryBonus));
      return fighter;
-@@ -186,11 +239,14 @@ inline int speed_frames(int base_frames, int speed_stat) {
+@@ -166,6 +219,30 @@ inline Fighter simple_fighter(int min, int max, int attack_rating, int defense =
+ // 120 x v / (120 + v), FRW 150 x v / (150 + v).
+ inline int effective_speed(int speed, int cap = 120) { return speed > 0 ? cap * speed / (cap + speed) : speed; }
+ 
++// Flat movement-speed penalty (%) from equipped body armor and shield
++// (Armor.txt `speed`: 0 light, 5 medium, 10 heavy; combined up to 20).
++inline int move_speed_pct(int base, int item_frw, int weight_penalty, int chill) {
++    return std::max(base + effective_speed(item_frw, 150) - std::max(weight_penalty, 0) + chill, 25);
++}
++
++inline int equipped_weight_penalty(const Tables& tables, const std::vector<d2d::d2s::Item>& items) {
++    int penalty = 0;
++    for (const auto& item : items) {
++        if (item.location != d2d::d2s::item_location::kEquipped || broken(item)) continue;
++        const bool body = item.slot == d2d::d2s::body_location::kTorso;
++        const bool hand = item.slot == d2d::d2s::body_location::kRightArm || item.slot == d2d::d2s::body_location::kLeftArm;
++        if (!body && !hand) continue;
++        if (hand) {
++            const auto info = tables.item_info.find(item.code);
++            if (info == tables.item_info.end() || !type_is(tables, info->second.type, "shld")) continue;
++        }
++        const auto base = tables.item_base.find(item.code);
++        if (base != tables.item_base.end() && base->second.speed > 0)
++            penalty += base->second.speed;
++    }
++    return penalty;
++}
++
+ // Ticks an attack animation of `frames` frames at AnimData `rate` takes with
+ // `ias` and weapon speed `wsm` (1.10): EIAS = effective IAS - WSM, clamped
+ // to -85..75; ticks = ceil(256 x frames / (rate x (100 + EIAS) / 100)).
+@@ -186,11 +263,14 @@ inline int speed_frames(int base_frames, int speed_stat) {
  }
  
  // Open wounds: bleeding per second for a character level (1.10's table in
@@ -22801,7 +22842,7 @@ index 8843530..b3b53b4 100644
  }
  
  // A monster being struck: its life now and max, defense, level, block
-@@ -200,16 +256,40 @@ struct Target {
+@@ -200,16 +280,40 @@ struct Target {
      int hit_points = 1, max_hp = 1, armor_class = 0, level = 1, block = 0;
      std::array<int, 6> res{};
      int drain = 100;
@@ -22844,7 +22885,7 @@ index 8843530..b3b53b4 100644
  inline int resisted(int dmg, int res) { return res >= 100 ? 0 : dmg * (100 - res) / 100; }
  
  // What a skill's missile carries (FUN_0064b860, the missile's Skill set):
-@@ -229,7 +309,7 @@ struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi =
+@@ -229,7 +333,7 @@ struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi =
  // ponytail: pierce against immunity is the published rule; its code in
  // game.exe isn't traced.
  inline Blow missile_blow(const MissileDamage& damage, const Target& target, const std::array<int, 4>& pierce, Rng& rng,
@@ -22853,7 +22894,7 @@ index 8843530..b3b53b4 100644
      if (damage.phys_hi > 0) {
          const int physical = rng.range(damage.phys_lo, damage.phys_hi) >> 8;
          blow.phys += physical;
-@@ -246,9 +326,17 @@ inline Blow missile_blow(const MissileDamage& damage, const Target& target, cons
+@@ -246,9 +350,17 @@ inline Blow missile_blow(const MissileDamage& damage, const Target& target, cons
          blow.poison_ticks = std::max(blow.poison_ticks, std::max(damage.elen, 1));
          return blow;
      }
@@ -22873,7 +22914,7 @@ index 8843530..b3b53b4 100644
      return blow;
  }
  
-@@ -269,22 +357,27 @@ struct Swing {
+@@ -269,22 +381,27 @@ struct Swing {
      int fire_pct = 0, cold_pct = 0, ltng_pct = 0, cold_len = 0;
      // Smite (FUN_005ce9f0): the shield's damage, sure to hit, and the record
      // marked built (flags 2), so FUN_0057dbf0 skips FUN_0057b7d0: no crit,
@@ -22914,7 +22955,7 @@ index 8843530..b3b53b4 100644
      std::int64_t low, high;                                  // 256ths
      if (swing.smite) {
          const std::int64_t smite_pct = std::max<std::int64_t>(fighter.smite_pct + swing.ed_pct, -90);
-@@ -299,6 +392,52 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -299,6 +416,52 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
          low = fighter.phys_lo + fighter.phys_lo * physical_pct / 100;
          high = fighter.phys_hi + fighter.phys_hi * physical_pct / 100;
      }
@@ -22967,7 +23008,7 @@ index 8843530..b3b53b4 100644
      std::int64_t damage = high > low ? low + rng(int(high - low)) : low;
      const int rolled = int(damage >> 8);                       // before crit: what Vengeance's elements are a share of
      // The mastery crit, critical strike and deadly strike are separate
-@@ -316,17 +455,27 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -316,17 +479,27 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
      // it a tick (record [10], 256ths).
      const std::int64_t conv = swing.conv_type >= 0 && swing.conv_type < 5 ? damage * std::clamp(swing.conv_pct, 0, 100) / 100 : 0;
      damage -= conv;
@@ -23000,7 +23041,7 @@ index 8843530..b3b53b4 100644
      static constexpr int kRes[5] = { 2, 3, 4, 5, 1 };             // element -> Target::res index
      int elem = conv > 0 && swing.conv_type != 3 ? resisted(int(conv >> 8), target.res[std::size_t(kRes[swing.conv_type])]) : 0;
      elem += resisted(rolled * swing.fire_pct / 100, target.res[2]) + resisted(rolled * swing.ltng_pct / 100, target.res[3]);
-@@ -346,11 +495,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -346,11 +519,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
      }
      if (conv > 0 && swing.conv_type == 2 && resisted(int(conv >> 8), target.res[4]) > 0)
          blow.chill_ticks = std::max(blow.chill_ticks, resisted(std::max(fighter.elem[2].second > 0 ? fighter.cold_len : 0, 50), target.res[4]));
@@ -23021,7 +23062,7 @@ index 8843530..b3b53b4 100644
      blow.damage = phys + elem + crushing_blow;
      return blow;
  }
-@@ -363,9 +519,10 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -363,9 +543,10 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
  // and mode not 2: walking keeps it whole), Weapon Block standing (two claws:
  // weapon class HT2), then evade
  // while moving, else dodge a swing / avoid a missile; then physical damage
@@ -23035,7 +23076,7 @@ index 8843530..b3b53b4 100644
  // FUN_0057b7d0), see chill_length. Poison (stats 57/58 = El min/max x 10,
  // 59 = Dur x 2, FUN_005a502b) is life per tick in 256ths less poison
  // resist, for its ticks less poison length reduction (the resist table at
-@@ -381,53 +538,93 @@ inline int chill_length(const Fighter& defender, int len) {
+@@ -381,53 +562,93 @@ inline int chill_length(const Fighter& defender, int len) {
  }
  // `physical` / `elemental` (fire, lightning, cold): the parts of `damage`
  // Bone Armor (22) and Cyclone Armor (25) absorb.
