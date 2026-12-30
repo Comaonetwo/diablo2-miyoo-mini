@@ -42,7 +42,19 @@ int main(int argc, char** argv) try {
     CHECK(kill_find(d, player, merc, false) == std::make_pair(50, 30));
     // Merc kill (damage_actor == 1): player + merc gear combined.
     CHECK(kill_find(d, player, merc, true) == std::make_pair(175, 70));
-    puts("PASS merc kill combines player+merc MF/GF (incl. socketed MF rune); player kill uses player MF/GF only");
+
+    // Per-level MF/GF (stats 240/239, value * level / 8) MUST apply in kill_find()
+    // using player_level for player gear and merc_level for merc gear!
+    std::vector<Item> player_pl{ equipped("cap", { { kMagicFind, 0, 50 }, { kGoldFind, 0, 30 }, { kMagicFindPerLevel, 0, 10 }, { kGoldFindPerLevel, 0, 20 } }) };
+    std::vector<Item> merc_pl{ equipped("cap", { { kMagicFind, 0, 100 }, { kGoldFind, 0, 40 }, { kMagicFindPerLevel, 0, 8 }, { kGoldFindPerLevel, 0, 16 } }) };
+    // Player clvl=80: +100 MF, +200 GF -> 150 MF, 230 GF.
+    CHECK(kill_find(d, player_pl, merc_pl, false, 80, 60) == std::make_pair(150, 230));
+    // Merc kill (clvl=80, merc_level=60): player 150/230 + merc (100+60=160 MF, 40+120=160 GF) -> 310/390.
+    CHECK(kill_find(d, player_pl, merc_pl, true, 80, 60) == std::make_pair(310, 390));
+    // Negative level clamps safely to 0.
+    CHECK(gear_find(d, player_pl, -5) == std::make_pair(50, 30));
+
+    puts("PASS merc kill combines player+merc MF/GF (incl. socketed MF rune & per-level stats 240/239); player kill uses player MF/GF only");
     return 0;
 } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());

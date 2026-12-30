@@ -433,6 +433,22 @@ add_executable(d2-fight-lifetime-soak-test tests/fight_lifetime_soak.cpp src/dis
 target_include_directories(d2-fight-lifetime-soak-test PRIVATE src)
 target_link_libraries(d2-fight-lifetime-soak-test PRIVATE game dcc)
 add_game_data_test(fight-lifetime-soak d2-fight-lifetime-soak-test)
+
+add_executable(d2-dual-wield-isolation-test tests/dual_wield_isolation.cpp src/disc_stream.cpp)
+target_link_libraries(d2-dual-wield-isolation-test PRIVATE game)
+add_game_data_test(dual-wield-isolation d2-dual-wield-isolation-test)
+
+add_executable(d2-shadow-dual-claw-isolation-test tests/shadow_dual_claw_isolation.cpp src/disc_stream.cpp)
+target_link_libraries(d2-shadow-dual-claw-isolation-test PRIVATE game)
+add_game_data_test(shadow-dual-claw-isolation d2-shadow-dual-claw-isolation-test)
+
+add_executable(d2-melee-elemental-pierce-test tests/melee_elemental_pierce.cpp src/disc_stream.cpp)
+target_link_libraries(d2-melee-elemental-pierce-test PRIVATE game)
+add_game_data_test(melee-elemental-pierce d2-melee-elemental-pierce-test)
+
+add_executable(d2-summon-pierce-conv-test tests/summon_pierce_conv.cpp src/disc_stream.cpp)
+target_link_libraries(d2-summon-pierce-conv-test PRIVATE game)
+add_game_data_test(summon-pierce-conv d2-summon-pierce-conv-test)
 add_executable(d2-perlevel-stamina-test tests/perlevel_stamina.cpp src/disc_stream.cpp)
 target_link_libraries(d2-perlevel-stamina-test PRIVATE game)
 add_game_data_test(perlevel-stamina d2-perlevel-stamina-test)
