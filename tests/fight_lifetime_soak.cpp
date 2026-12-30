@@ -116,7 +116,30 @@ int main(int argc, char** argv) try {
     fight.update_fighters(now + 40 * 11);
     CHECK(fight.charges.empty() && fight.self_states.empty());
 
-    std::printf("PASS %d ticks: regen/missiles/pending/charges/self_states bounded and empty after expiry\n", kTicks);
+    // PERF-009: pending_born_monsters is per-Fight scratch reused across
+    // ticks: drain in order via add_monster, then clear() keeps capacity
+    // and leaves no stale (moved-from) Monster for the next tick.
+    CHECK(fight.pending_born_monsters.empty());
+    const auto drain_born = [&] {
+        const std::size_t before = fight.monsters.size();
+        const int first_id = fight.next_id;
+        for (auto& young : fight.pending_born_monsters) fight.add_monster(std::move(young));
+        fight.pending_born_monsters.clear();
+        CHECK(fight.pending_born_monsters.empty());
+        CHECK(fight.monsters.size() == before + 2);
+        CHECK(fight.monsters[before].id == first_id);
+        CHECK(fight.monsters[before + 1].id == first_id + 1);  // order / ids preserved
+        fight.monsters.resize(before);
+    };
+    for (int round = 0; round < 2; ++round) {
+        fight.pending_born_monsters.push_back(make_monster(d, d.monsters.row("fallen1"), 21, 20, rng, 0));
+        fight.pending_born_monsters.push_back(make_monster(d, d.monsters.row("fallen1"), 21, 20, rng, 0));
+        const auto cap = fight.pending_born_monsters.capacity();
+        drain_born();
+        CHECK(fight.pending_born_monsters.capacity() >= cap);  // capacity reused, not freed
+    }
+
+    std::printf("PASS %d ticks: regen/missiles/pending/charges/self_states bounded and empty after expiry; pending_born_monsters reused\n", kTicks);
     return 0;
 } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());
