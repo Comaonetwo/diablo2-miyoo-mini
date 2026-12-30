@@ -13407,7 +13407,7 @@ index 764be6a..018823f 100644
  };
  
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..2650fa4 100644
+index ae9b2af..efeb130 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -15329,7 +15329,7 @@ index ae9b2af..2650fa4 100644
              return;
          }
          if (merc->mode == "GH") { if (now_ms < merc->mode_until) return; set("NU"); merc->next_act = now_ms; }
-+        if(merc->mode!="NU"&&merc->mode!="WL"&&merc->mode!="RN")merc->mode_until=unit.mode_ms+game_data->npc_timing(*merc_npc,merc->mode).length_ms()*100/std::max(merc_animation_rate(),1);
++        if(merc->mode!="NU"&&merc->mode!="WL"&&merc->mode!="RN")merc->mode_until=unit.mode_ms+(merc_seq?std::uint32_t(merc_seq->size())*game_data->npc_timing(*merc_npc,merc->mode).ms_per_frame():game_data->npc_timing(*merc_npc,merc->mode).length_ms())*100/std::max(merc_animation_rate(),1);
          const bool archer = merc_npc && merc_npc->id == "roguehire";
          const float reach = archer ? 6.f : kMeleeReach;
          if (merc_seq && merc->mode != "NU" && merc->mode != "WL" && merc->mode != "RN") {   // an SQ skill: a hit at each event-1 frame
@@ -15420,7 +15420,15 @@ index ae9b2af..2650fa4 100644
              }
              auto move = [&](int kind, int x, int y) {
                  if (kind == 2) {                                      // FUN_005ded00: a run at the foe
-@@ -1961,6 +2672,7 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
+@@ -1954,13 +2665,14 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
+                             }
+                 const std::string_view played = merc_seq ? std::string_view(merc_seq->front().mode) : mode;
+                 set(game_data->npc_timing(*merc_npc, played).directions ? played : std::string_view("A1"));
+-                if (merc_seq) merc->mode_until = now_ms + std::uint32_t(merc_seq->size()) * game_data->npc_timing(*merc_npc, merc->mode).ms_per_frame();
++                if (merc_seq) merc->mode_until = now_ms + std::uint32_t(merc_seq->size()) * game_data->npc_timing(*merc_npc, merc->mode).ms_per_frame() * 100 / std::max(merc_animation_rate(), 1);
+                 merc->struck = false;
+             }
+         }
      }
  
  auto Fight::player_modes(bool held, std::uint32_t now_ms, float elapsed) -> bool {
@@ -15812,15 +15820,34 @@ index ae9b2af..2650fa4 100644
          if (missile_info.hit_func == 7) {
              const auto& type_info = game_data->monsters.types[std::size_t(monsters[monster_index].type)];
              if ((missile_info.hit_par2 == 1 && !type_info.undead) || (missile_info.hit_par2 == 2 && !type_info.demon)) return false;
-@@ -2587,7 +3370,7 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
+@@ -2571,14 +3354,14 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
+         // 18 (FUN_005ab0b0: Shout, Battle Orders, Battle Command) is for
+         // allies; 21 (FUN_005ab500, Battle Cry) puts its auratargetstate on
+         // the monster for auralen frames; 17 (FUN_005aafb0, Howl) sends one
+-        // below the caster's level + calc1 + the skill level running for
++        // below the caster's level + skill level + 1 (LoD 1.14d; calc1 is velocity) running for
+         // Param3 + Param4 x (level - 1) frames (FUN_004cc7c0); neither hurts.
+         // Howl's run (FUN_005ddd00): on a monster swaps_ai lets, alive,
+         // Terror's state (0x38, skill 77 level 1) for those frames with no
+         // AI toggle at its end (FUN_0056e900), special AI 11 (FUN_005b0e00)
+         // and a think next frame; Terror's think toggles back once it's
+         // gone.
+-        // ponytail: Howl's level sum (FUN_004efc20) read as calc1 + level.
++        // LoD 1.14d: mlvl < clvl + slvl + 1, hostile (align == 0) only.
+         if (missile_info.hit_func == 18) return false;
+         if (missile_info.hit_func == 21) {
+             if (monsters[monster_index].cry.skill != skill->id || now_ms >= monsters[monster_index].cry.until)
+@@ -2587,8 +3370,8 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
              return false;
          }
          if (missile_info.hit_func == 17) {
 -            const int clvl = int(character.stats.get(d2d::d2s::kLevel));
+-            if (auto& howled = monsters[monster_index]; howled.stats.level < clvl + calc(*skill, skill->calc[0], missile.level) + missile.level && howled.alive() && swaps_ai(*game_data, howled)) {
 +            const int clvl = casting_summon?casting_summon->level:int(character.stats.get(d2d::d2s::kLevel));
-             if (auto& howled = monsters[monster_index]; howled.stats.level < clvl + calc(*skill, skill->calc[0], missile.level) + missile.level && howled.alive() && swaps_ai(*game_data, howled)) {
++            if (auto& howled = monsters[monster_index]; howled.stats.level < clvl + missile.level + 1 && howled.align == 0 && howled.alive() && swaps_ai(*game_data, howled)) {
                  put_state(*game_data, howled, howled.curse, { kTerror, 1, now_ms + std::uint32_t(std::max(skill->par[2] + (missile.level - 1) * skill->par[3], 25)) * 40 }, now_ms);
                  ai_toggle(*game_data, howled, 11);
+                 howled.next_act = now_ms + 40;
 @@ -2628,36 +3411,73 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
              if (missile_info.hit_func == 47) return false;             // the boulder rolls on (FUN_005ac550 returns 1)
              return true;
@@ -16097,7 +16124,7 @@ index ae9b2af..2650fa4 100644
          int best = -1; float best_distance = 2.f;
          for (std::size_t i = 0; i < monsters.size(); ++i)
 -            if (const auto& corpse = monsters[i]; !corpse.alive() && !corpse.corpse_used && corpse.mode == "DD")
-+            if (const auto& corpse = monsters[i]; !corpse.alive() && !corpse.corpse_used && corpse.mode == "DD"&&(!revive_only||revivable_corpse(*game_data,corpse)))
++            if (const auto& corpse = monsters[i]; consumable_corpse(*game_data, corpse) && (!revive_only || revivable_corpse(*game_data, corpse)))
                  if (const float distance = std::hypot(corpse.unit.x - x, corpse.unit.y - y); distance < best_distance) { best_distance = distance; best = int(i); }
          return best;
      }
@@ -20350,7 +20377,7 @@ index 0000000..1717e06
 +}
 +}
 diff --git a/components/game/objgroups.cpp b/components/game/objgroups.cpp
-index 8a4eefb..bc04718 100644
+index 8a4eefb..686c8d5 100644
 --- a/components/game/objgroups.cpp
 +++ b/components/game/objgroups.cpp
 @@ -8,6 +8,7 @@
@@ -20430,7 +20457,48 @@ index 8a4eefb..bc04718 100644
      }
      // FUN_00555230 for an object: add_object's rolls, its footprint
      // (FUN_006209d0: 0x400, | 4 if BlockMissile; 0x8000, no mask's, for a
-@@ -811,7 +854,10 @@ struct ObjectRooms {
+@@ -390,7 +433,8 @@ struct ObjectRooms {
+                 const int kind = make(id, x, y, true);
+                 if (kind == 2) ++refills;
+                 else if (forced) {
+-                    std::vector<int> refill;
++                    static std::vector<int> refill;
++                    refill.clear();
+                     for (std::size_t row = 0; row < game_data.shrines.size(); ++row) if (game_data.shrines[row].effectclass == 2) refill.push_back(int(row));
+                     for (int pick_tries = 8; pick_tries > 0 && !refill.empty(); --pick_tries) {
+                         const int pick = std::max(refill[std::size_t(rgn(int(refill.size())))], 1);
+@@ -642,10 +686,12 @@ struct ObjectRooms {
+             // skeleton mage of each element (276, 382, 385, 389).
+             // ponytail: the other classes' cases (the Countess's AI, quest binds) aren't taken here.
+             if (superunique == 10) {
+-                std::vector<int> company(std::size_t(own(5) + 2), 4);
+-                company.insert(company.end(), { 0x114, 0x17e, 0x181, 0x185 });
+-                for (const int hc_idx : company)
+-                    if (int at_x, at_y; put(int(game_data.mon_bin[std::size_t(hc_idx)]), spot_x, spot_y, 4, false, at_x, at_y)) made(int(game_data.mon_bin[std::size_t(hc_idx)]), at_x, at_y);
++                std::array<int, 10> company{};
++                std::size_t count = 0;
++                for (std::size_t i = std::size_t(own(5) + 2); i > 0; --i) company[count++] = 4;
++                for (const int hc_idx : { 0x114, 0x17e, 0x181, 0x185 }) company[count++] = hc_idx;
++                for (std::size_t i = 0; i < count; ++i)
++                    if (int at_x, at_y; put(int(game_data.mon_bin[std::size_t(company[i])]), spot_x, spot_y, 4, false, at_x, at_y)) made(int(game_data.mon_bin[std::size_t(company[i])]), at_x, at_y);
+             }
+             return;
+         }
+@@ -769,9 +815,10 @@ struct ObjectRooms {
+             static constexpr std::array<int, 7> kSymbols{ 313, 312, 308, 310, 311, 309, 307 };   // 0x738fac, by tomb 66..72
+             auto act = d2d::drlg::act_seed(game_data.map_seed);                                // FUN_0061aeb0: act +0x94
+             const int true_tomb = d2d::drlg::roll_act2_tombs(act).boss - d2d::rules::level_ids::kFirstTalRashasTomb;
+-            std::vector<int> shown;
+-            for (int tomb = 0; tomb < 7; ++tomb) if (tomb != true_tomb) shown.push_back(kSymbols[std::size_t(tomb)]);
+-            if (shown.size() != 6) return 0x133;                                                 // no true tomb: FUN_0059d720's fallback
++            std::array<int, 7> shown{};
++            std::size_t shown_count = 0;
++            for (int tomb = 0; tomb < 7; ++tomb) if (tomb != true_tomb) shown[shown_count++] = kSymbols[std::size_t(tomb)];
++            if (shown_count != 6) return 0x133;                                                  // no true tomb: FUN_0059d720's fallback
+             return shown[std::size_t(tomb_symbols++ % 6)];
+         }
+         const int act = d2d::rules::level_ids::act_of(level.id);   // FUN_006427f0
+@@ -811,7 +858,10 @@ struct ObjectRooms {
              if (level.unit_rooms[i] != int(room_at) || unit.type == d2d::rules::unit_type::kMonster || (unit.flags & 1)) continue;
              if (unit.type == d2d::rules::unit_type::kObject && unit.id != 0x23d) {
                  const auto before = level.npcs.size();
@@ -20442,7 +20510,7 @@ index 8a4eefb..bc04718 100644
                  // FUN_0054f370: FUN_005540a0(unit, 1); in the Maggot Lair (62-64) only 51 in 100, an object-seed draw after it's made.
                  const bool lair = level.id >= d2d::rules::level_ids::kMaggotLairLevel3 - 2 && level.id <= d2d::rules::level_ids::kMaggotLairLevel3;
                  if (unit.id == 580 && level.npcs.size() > before && (!lair || rgn.next() % 100 <= 50)) level.npcs.back().sparkle = true;
-@@ -830,6 +876,12 @@ struct ObjectRooms {
+@@ -830,6 +880,12 @@ struct ObjectRooms {
                  // leaves him due in every game.
                  // His walk: ai.cpp's DarkWanderer.
                  if (init == 43) { auto east = unit; east.x += 7; monster_or_npc(0x170, east, 0, false); }
@@ -20455,7 +20523,7 @@ index 8a4eefb..bc04718 100644
              }
              else if (unit.type == d2d::rules::unit_type::kWarp) game.next();                                                          // a warp tile: a unit made
          }
-@@ -943,7 +995,7 @@ ObjectRooms& rooms_of(const GameData& game_data, Spawning& spawning, const Level
+@@ -943,7 +999,7 @@ ObjectRooms& rooms_of(const GameData& game_data, Spawning& spawning, const Level
      auto& pop = *state.objects;
      pop.width = level.ds1.width() * 5;
      pop.height = level.ds1.height() * 5;
@@ -20464,7 +20532,7 @@ index 8a4eefb..bc04718 100644
      state.group_rooms.assign(level.rooms.size(), {});
      state.room_seeds.assign(level.rooms.size(), {});
      state.early_seeds.assign(level.rooms.size(), std::nullopt);
-@@ -1107,6 +1159,15 @@ d2d::rules::Rng room_objects(const GameData& game_data, Spawning& spawning, cons
+@@ -1107,6 +1163,15 @@ d2d::rules::Rng room_objects(const GameData& game_data, Spawning& spawning, cons
      return pop.seed;
  }
  
@@ -20812,7 +20880,7 @@ index 0000000..bf04180
 +}
 +}
 diff --git a/components/game/world.cpp b/components/game/world.cpp
-index 1600791..8166fd6 100644
+index 1600791..cea9904 100644
 --- a/components/game/world.cpp
 +++ b/components/game/world.cpp
 @@ -1,12 +1,15 @@
@@ -21652,7 +21720,22 @@ index 1600791..8166fd6 100644
          if (corpses.size() >= 16) corpses.erase(corpses.begin());
          corpses.push_back(std::move(corpse));
      }
-@@ -1621,34 +1887,603 @@ auto World::take_corpse_items(std::size_t corpse_index, std::uint32_t now_ms) ->
+@@ -1605,12 +1871,13 @@ auto World::take_corpse_items(std::size_t corpse_index, std::uint32_t now_ms) ->
+         character.stats.values[kExp] += corpse.exp;
+         corpse.exp = 0;
+         const auto& layout = game_data->inv_layout[std::size_t(character.header.cls % 7)];
++        std::vector<const Item*> inv;
+         for (auto item_it = corpse.items.begin(); item_it != corpse.items.end();) {
+             const bool worn = std::ranges::any_of(character.items, [&](const Item& worn_item) { return worn_item.location == d2d::d2s::item_location::kEquipped && worn_item.slot == item_it->slot; });
+             if (!worn && item_it->slot >= d2d::d2s::body_location::kFirst && item_it->slot <= d2d::d2s::body_location::kLeftArmSwitch) { character.items.push_back(std::move(*item_it)); item_it = corpse.items.erase(item_it); continue; }
+             std::optional<Item> held_item = *item_it;
+             held_item->location = d2d::d2s::item_location::kStored;
+-            std::vector<const Item*> inv;
++            inv.clear();
+             for (const auto& x : character.items) if (x.location == d2d::d2s::item_location::kStored && x.panel == d2d::d2s::item_panel::kInventory) inv.push_back(&x);
+             const auto [width, height] = d2d::rules::item_size(game_data->rules, held_item->code);
+             if (const auto [column, row] = d2d::rules::free_spot(game_data->rules, inv, layout.cols, layout.rows, width, height); column >= 0
+@@ -1621,34 +1888,603 @@ auto World::take_corpse_items(std::size_t corpse_index, std::uint32_t now_ms) ->
          cues.cue("item_pickup", now_ms, player.x, player.y);
      }
  
@@ -22275,7 +22358,7 @@ index 1600791..8166fd6 100644
              if (!player.walking) take_portal = -1;
              return;
          }
-@@ -1674,28 +2509,77 @@ auto World::use_portal(std::uint32_t now_ms) -> void {
+@@ -1674,28 +2510,77 @@ auto World::use_portal(std::uint32_t now_ms) -> void {
              arrive(lair, to_x, to_y, "the way down to Duriel");
              return;
          }
@@ -22357,7 +22440,7 @@ index 1600791..8166fd6 100644
              store.header = character.header;
              events.push_back(ev::OpenUI{ ev::OpenUI::trade, trade->npc });
              return true;
-@@ -1710,23 +2594,39 @@ auto World::deal(const Command& command) -> bool {
+@@ -1710,23 +2595,39 @@ auto World::deal(const Command& command) -> bool {
              store.reduced = reduced_prices();
              if (buy->tab >= 0 && buy->tab < 4) store.tab = buy->tab;   // the client's tab: the world's stays where the store opened
              if (std::size_t(buy->stock) >= store.tabs[std::size_t(store.tab)].size()) return true;
@@ -22401,7 +22484,7 @@ index 1600791..8166fd6 100644
              return true;
          }
          // Cain's identify (FUN_00578460): 100 gold an item, all at once, unless
-@@ -1755,6 +2655,8 @@ auto World::deal(const Command& command) -> bool {
+@@ -1755,6 +2656,8 @@ auto World::deal(const Command& command) -> bool {
          if (const auto* hire = std::get_if<cmd::Hire>(&command)) {
              auto offers = hire_offers(act());
              if (hire->offer >= 0 && std::size_t(hire->offer) < offers.size() && d2d::rules::hire(offers[std::size_t(hire->offer)], character.header, character.stats)) {
@@ -22410,7 +22493,7 @@ index 1600791..8166fd6 100644
                  // The entry's taken (packet 0x50 subtype 2); none left, the list rolls anew (FUN_00577010).
                  int seen = 0;
                  for (auto& entry : hire_lists[std::size_t(act())])
-@@ -1778,7 +2680,10 @@ auto World::deal(const Command& command) -> bool {
+@@ -1778,7 +2681,10 @@ auto World::deal(const Command& command) -> bool {
              }
              return true;
          }
@@ -22422,7 +22505,7 @@ index 1600791..8166fd6 100644
          // Akara's reset (the 0x38 handler for her, hcIdx 0x94): while quest
          // 41 (the Den of Evil's reward) is open, stats and skills go back,
          // then it's used (FUN_0058fd50: bit 0 on, 1 off).
-@@ -1849,8 +2754,42 @@ auto World::deal(const Command& command) -> bool {
+@@ -1849,8 +2755,42 @@ auto World::deal(const Command& command) -> bool {
          // reward's used (FUN_00591790).
          // ponytail: no S->C 0x58 result (waits for networking); the new item stays in hand.
          if (const auto* imbue = std::get_if<cmd::Imbue>(&command)) {
@@ -22467,7 +22550,7 @@ index 1600791..8166fd6 100644
              auto made = d2d::rules::imbue_item(game_data->rules, *held, int(character.stats.get(d2d::d2s::kLevel)), rng);
              made.location = held->location; made.panel = held->panel; made.column = held->column; made.row = held->row;
              held = std::move(made);
-@@ -1870,12 +2809,11 @@ auto World::deal(const Command& command) -> bool {
+@@ -1870,12 +2810,11 @@ auto World::deal(const Command& command) -> bool {
              talking = { chat->npc, -1, -1 };
              return true;
          }
@@ -22483,7 +22566,7 @@ index 1600791..8166fd6 100644
                  || travel->level == level->id || !character.header.waypoint(character.header.active_difficulty(), index)) return true;
              if (host_warps) return true;                       // joined: the host's 0x49 moves us, its reassign brings us
              const Level* destination = game_data->level(travel->level);
-@@ -1909,12 +2847,68 @@ auto World::deal(const Command& command) -> bool {
+@@ -1909,12 +2848,69 @@ auto World::deal(const Command& command) -> bool {
              act2_said(hc_idx, message->string);
              act3_said(hc_idx, message->string);
              act4_said(hc_idx, message->string);
@@ -22498,10 +22581,11 @@ index 1600791..8166fd6 100644
 +    const int boxes=game_data->belts[std::size_t(belt_index(*game_data,character.items))].boxes;
 +    if(boxes>=previous)return;
 +    auto& items=character.items;
++    std::vector<const d2d::d2s::Item*> occupied;
 +    for(std::size_t i=0;i<items.size();){
 +        if(items[i].location!=d2d::d2s::item_location::kBelt||items[i].column<boxes){++i;continue;}
 +        auto overflow=std::move(items[i]);items.erase(items.begin()+std::ptrdiff_t(i));
-+        std::vector<const d2d::d2s::Item*> occupied;
++        occupied.clear();
 +        for(const auto& item:items)if(item.location==d2d::d2s::item_location::kStored&&item.panel==d2d::d2s::item_panel::kInventory)occupied.push_back(&item);
 +        const auto size=d2d::rules::item_size(game_data->rules,overflow.code);
 +        const auto [column,row]=d2d::rules::free_spot(game_data->rules,occupied,10,4,size.first,size.second);
@@ -22552,7 +22636,7 @@ index 1600791..8166fd6 100644
          // The character's own: through whatever the player's doing.
          if (const auto* stat_point = std::get_if<cmd::StatPoint>(&command)) {
              if (stat_point->stat < 0 || stat_point->stat > 3 || stat_point->count < 1) return;
-@@ -1974,6 +2968,12 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -1974,6 +2970,12 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
                      d2d::log::info("The Golden Bird: the Potion of Life, +20 life");
                  }
              }
@@ -22565,7 +22649,7 @@ index 1600791..8166fd6 100644
              else if (found != character.items.end() && found->code == "ass") {   // the Book of Skill (0x55e3d0)
                  if (!hosted_quests && d2d::rules::RadamentQuest::read_book(quests())) {   // a joined game's: the host's (the use went to it)
                      ++character.stats.values[d2d::d2s::kSkillPts];
-@@ -1991,6 +2991,34 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -1991,6 +2993,34 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
          // The cursor (cursor.hpp works out which from a click).
          const auto& tables = game_data->rules;
          const int cls = character.header.cls;
@@ -22588,7 +22672,7 @@ index 1600791..8166fd6 100644
 +            const auto item=std::ranges::find(character.items,back->item,&d2d::d2s::Item::id);
 +            if(item==character.items.end()||item->location!=d2d::d2s::item_location::kBelt)return;
 +            const auto& layout=game_data->inv_layout[std::size_t(cls)];
-+            std::vector<const d2d::d2s::Item*> placed;
++            static std::vector<const d2d::d2s::Item*> placed;placed.clear();
 +            for(const auto& i:character.items)if(i.location==d2d::d2s::item_location::kStored&&i.panel==d2d::d2s::item_panel::kInventory)placed.push_back(&i);
 +            const auto size=d2d::rules::item_size(tables,item->code);
 +            const auto spot=d2d::rules::free_spot(tables,placed,layout.cols,layout.rows,size.first,size.second);
@@ -22600,7 +22684,7 @@ index 1600791..8166fd6 100644
          if (const auto* to_cursor = std::get_if<cmd::ToCursor>(&command)) {
              const auto found = std::ranges::find(character.items, to_cursor->item, &d2d::d2s::Item::id);
              if (!held && found != character.items.end()) d2d::rules::pick_up(character.items, held, std::size_t(found - character.items.begin()));
-@@ -2007,11 +3035,26 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2007,11 +3037,26 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
          if (const auto* to_grid = std::get_if<cmd::ToGrid>(&command)) {
              const auto* layout = to_grid->panel == d2d::d2s::item_panel::kInventory ? &game_data->inv_layout[std::size_t(cls)] : to_grid->panel == d2d::d2s::item_panel::kCube ? &game_data->cube_layout
                            : to_grid->panel == d2d::d2s::item_panel::kStash ? &game_data->stash_layout[character.expansion ? 1 : 0] : nullptr;
@@ -22628,7 +22712,7 @@ index 1600791..8166fd6 100644
              return;
          }
          if (const auto* to_belt = std::get_if<cmd::ToBelt>(&command)) {
-@@ -2025,7 +3068,7 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2025,7 +3070,7 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
          }
          if (fight.pmode >= 0) return;
          const bool in_moor = !in_town(level);
@@ -22637,7 +22721,7 @@ index 1600791..8166fd6 100644
              target_x = x; target_y = y;
              player.walking = true;
              interact_npc = -1;
-@@ -2034,13 +3077,13 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2034,13 +3079,13 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
              fight.attack_mon = pick_item = -1;
              take_warp = -1;                                                  // a click on a warp: go through it
              for (std::size_t i = 0; i < level->warps.size(); ++i)
@@ -22654,7 +22738,7 @@ index 1600791..8166fd6 100644
              pick_item = pickup->item;
              return;
          }
-@@ -2048,22 +3091,25 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2048,22 +3093,25 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
              if (interact->npc <= -3000 && interact->npc > -3000 - int(corpses.size())) {   // one's corpse (-3000 - k)
                  const auto& body = corpses[std::size_t(-3000 - interact->npc)];
                  if (body.level != level) return;
@@ -22684,7 +22768,7 @@ index 1600791..8166fd6 100644
              const bool menu = std::ranges::any_of(kNpcMenus, [&](const NpcMenu& menu_entry) { return menu_entry.hc_idx == npc.hc_idx; });
              const bool usable = is_door(npc.operate_fn) || npc.operate_fn == d2d::rules::operate_fn::kWell || npc.operate_fn == d2d::rules::operate_fn::kMoldyTome || (operable(npc.operate_fn) && !npc.preoperated && !operated.contains({ level, interact->npc }));
              const bool quest_object = npc.operate_fn == d2d::rules::operate_fn::kCairnStone || npc.operate_fn == d2d::rules::operate_fn::kGibbet || npc.operate_fn == d2d::rules::operate_fn::kInifussTree
-@@ -2073,11 +3119,21 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2073,11 +3121,21 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
              return;
          }
          const auto& use_skill = std::get<cmd::UseSkill>(command);
@@ -22707,7 +22791,7 @@ index 1600791..8166fd6 100644
          } else if (skill && skill->srvdofunc == ServerDoFunction::kWhirlwind && monster_index < 0) {                      // Whirlwind to that point (FUN_005d8f50)
              fight.move_x = use_skill.x; fight.move_y = use_skill.y;
              fight.attack_mon = -1;
-@@ -2089,7 +3145,7 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2089,7 +3147,7 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
          } else if (skill && !live && (fight.missile_skill(*skill) || fight.spot_skill(*skill)) && (in_moor || skill->in_town)) {
              interact_npc = pick_item = -1;                                   // a missile, Teleport, Corpse Explosion at the spot
              if (fight.cast_missile(use_skill.skill, use_skill.x, use_skill.y, now_ms)) player.walking = false;
@@ -22716,7 +22800,7 @@ index 1600791..8166fd6 100644
              interact_npc = pick_item = -1;
              if (fight.cast_summon(use_skill.skill, use_skill.x, use_skill.y, now_ms)) player.walking = false;
          } else if (live) {                                                   // walk up to it, then attack
-@@ -2107,12 +3163,13 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+@@ -2107,12 +3165,13 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
  // ponytail: the run stays a run while stamina lasts and walks at 0 each
  // frame, not at the next move as game.exe; the same since a walk at 0 never
  // regens.
@@ -22731,7 +22815,7 @@ index 1600791..8166fd6 100644
          if (run && !town) {
              int armor_speed = 0;
              for (const auto& item : character.items)
-@@ -2160,14 +3217,14 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2160,14 +3219,14 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
          }
          std::erase_if(fires, [&](const Fire& fire) { return fire.gone && now_ms >= fire.gone; });
          if (level != wanted_near) { want_nearby(*game_data, *level); wanted_near = level; }
@@ -22748,7 +22832,7 @@ index 1600791..8166fd6 100644
          }
          if (fight.boost.until && now_ms >= fight.boost.until) {     // the state runs out
              if (shrine_code(fight.boost.shrine) == 14) character.stats.values[d2d::d2s::kStamina] = character.stats.values[d2d::d2s::kMaxStamina];
-@@ -2185,16 +3242,28 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2185,16 +3244,28 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
              const int reset = npc.operate_fn == d2d::rules::operate_fn::kShrine && std::size_t(npc.shrine) < game_data->shrines.size() ? game_data->shrines[std::size_t(npc.shrine)].reset : 0;
              const bool back = reset > 0 && now_ms - when_ms >= d2d::rules::shrine_reset_frames(reset) * kTickMs;
              if (key.first == level && npc_index < npc_states.size()) {
@@ -22781,7 +22865,7 @@ index 1600791..8166fd6 100644
          Crowd crowd;                           // who's in whose way this frame
          crowd.units.push_back(&player);
          if (merc) crowd.units.push_back(&merc->unit);
-@@ -2220,13 +3289,17 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2220,13 +3291,17 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
          if (!fight.dead()) {
          const bool busy = fight.pmode >= 0;
          for (const auto& command : cmds) if (!std::holds_alternative<cmd::Resurrect>(command)) apply(command, now_ms);
@@ -22800,7 +22884,7 @@ index 1600791..8166fd6 100644
                  if (operable(npc.operate_fn) || npc.operate_fn == d2d::rules::operate_fn::kMoldyTome || npc.operate_fn == d2d::rules::ToolsQuest::kStand || npc.operate_fn == d2d::rules::operate_fn::kCairnStone || npc.operate_fn == d2d::rules::operate_fn::kGibbet || npc.operate_fn == d2d::rules::operate_fn::kInifussTree
                      || npc.operate_fn == d2d::rules::operate_fn::kSunAltar || npc.operate_fn == d2d::rules::operate_fn::kOrifice
                      || npc.operate_fn == d2d::rules::operate_fn::kJournal || npc.operate_fn == d2d::rules::operate_fn::kSanctuaryPortal) {
-@@ -2237,10 +3310,14 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2237,10 +3312,14 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
                      // FUN_00584e30: touching activates this level's waypoint
                      // (the town's, index 0, always is); an unlit one lights
                      // up (mode 1 → 2) and the panel waits for the next touch.
@@ -22818,7 +22902,7 @@ index 1600791..8166fd6 100644
                  } else {
                      if (d2d::rules::is_healer(npc.hc_idx)) { d2d::rules::heal(character.stats); fight.cure(now_ms); }
                      // In Hell, a Den of Evil done before the reset existed
-@@ -2252,7 +3329,13 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2252,7 +3331,13 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
                          constexpr int kRespec = d2d::rules::kRespecQuest;
                          if (quest::bit(quest_bits, d2d::rules::DenQuest::kQuest, 0) && !quest::bit(quest_bits, kRespec, 1) && !quest::bit(quest_bits, kRespec, 0)) { d2d::rules::quest::set(quest_bits, kRespec, 13); d2d::rules::quest::set(quest_bits, kRespec, 1); }
                      }
@@ -22833,7 +22917,7 @@ index 1600791..8166fd6 100644
                  }
                  player.walking = false; interact_npc = -1;
              } else if (!player.walking) {
-@@ -2298,7 +3381,8 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2298,7 +3383,8 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
              // faster run/walk's effective % (150 x v / (150 + v)) and chill's -50.
              const int walk = std::max(game_data->walk_velocity[save_class], 1);
              const int base = running && character.stats.values[d2d::d2s::kStamina] > 0 ? game_data->run_velocity[save_class] * 100 / walk : 100;
@@ -22843,7 +22927,7 @@ index 1600791..8166fd6 100644
              const float before_x = player.x, before_y = player.y;
              player.walking = follow_path(*level, player, cells_per_sec(vel) * elapsed, crowd);
              // The merc's think reads the player's footsteps (FUN_00580c20): walking or
-@@ -2318,7 +3402,8 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2318,7 +3404,8 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
          // The world goes on with the player dead (game.exe runs the rooms
          // around the corpse till the respawn): monsters see the dead player
          // as not alive (Fight::world) and think on.
@@ -22853,7 +22937,7 @@ index 1600791..8166fd6 100644
          cain_step(now_ms, elapsed);
          for (const auto& neighbour : level->nearby) {           // over the edge, still in play
              auto& states = other_npcs[neighbour.level];
-@@ -2327,12 +3412,21 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2327,12 +3414,21 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
              npc_patrol(*game_data, *neighbour.level, states, { -1, -1, -1 }, now_ms, elapsed, Crowd{});
          }
          for (std::size_t i = 0; i < npc_states.size() && i < level->npcs.size(); ++i)
@@ -22876,7 +22960,7 @@ index 1600791..8166fd6 100644
          if (!fight.dead()) {
              use_warp();
              if (fight.portal_due) { fight.portal_due = false; open_portal(now_ms); }
-@@ -2343,21 +3437,19 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
+@@ -2343,21 +3439,19 @@ auto World::tick(const std::vector<Command>& cmds, std::uint32_t now_ms, std::ui
              }
              use_portal(now_ms);
          }
