@@ -19746,7 +19746,7 @@ index 0000000..bf04180
 +}
 +}
 diff --git a/components/game/world.cpp b/components/game/world.cpp
-index 1600791..899ce99 100644
+index 1600791..3633df9 100644
 --- a/components/game/world.cpp
 +++ b/components/game/world.cpp
 @@ -1,12 +1,15 @@
@@ -20466,6 +20466,15 @@ index 1600791..899ce99 100644
          auto& stat_values = character.stats.values;
          const int lvl = int(stat_values[kLevel]);
          const int difficulty = character.header.active_difficulty();
+@@ -1594,7 +1846,7 @@ auto World::make_corpse() -> void {
+         for (auto item_it = character.items.begin(); item_it != character.items.end();)
+             if (item_it->location == d2d::d2s::item_location::kEquipped) { corpse.items.push_back(std::move(*item_it)); item_it = character.items.erase(item_it); }
+             else ++item_it;
+-        if (held) { corpse.items.push_back(std::move(*held)); corpse.items.back().location = 1; held.reset(); }   // ponytail: the held item's slot
++        if (held) { corpse.items.push_back(std::move(*held)); corpse.items.back().location = d2d::d2s::item_location::kStored; corpse.items.back().slot = 0; held.reset(); }
+         if (corpses.size() >= 16) corpses.erase(corpses.begin());
+         corpses.push_back(std::move(corpse));
+     }
 @@ -1621,34 +1873,603 @@ auto World::take_corpse_items(std::size_t corpse_index, std::uint32_t now_ms) ->
          cues.cue("item_pickup", now_ms, player.x, player.y);
      }

@@ -447,6 +447,10 @@ add_executable(d2-act5-quest-fixes-test tests/act5_quest_fixes.cpp src/disc_stre
 target_link_libraries(d2-act5-quest-fixes-test PRIVATE game)
 add_game_data_test(act5-quest-fixes d2-act5-quest-fixes-test)
 
+add_executable(d2-baal-waves-finale-test tests/baal_waves_finale.cpp src/disc_stream.cpp)
+target_link_libraries(d2-baal-waves-finale-test PRIVATE game)
+add_game_data_test(baal-waves-finale d2-baal-waves-finale-test)
+
 add_executable(d2-ancients-panel-refresh-test tests/ancients_panel_refresh.cpp src/disc_stream.cpp)
 target_link_libraries(d2-ancients-panel-refresh-test PRIVATE game)
 add_game_data_test(ancients-panel-refresh d2-ancients-panel-refresh-test)
