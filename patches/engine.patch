@@ -22623,7 +22623,7 @@ index 24fe663..e4da48a 100644
  
  }  // namespace d2d::mpq
 diff --git a/components/rules/combat.hpp b/components/rules/combat.hpp
-index 8843530..b3b53b4 100644
+index 8843530..92b2720 100644
 --- a/components/rules/combat.hpp
 +++ b/components/rules/combat.hpp
 @@ -39,28 +39,40 @@ using StatSum = std::array<std::int64_t, 512>;
@@ -22690,7 +22690,7 @@ index 8843530..b3b53b4 100644
  // Builds the Fighter from the worn weapon / shield, the summed item stats
  // (`sum`: everything worn and carried; `weapon_sum`: the weapon and what's
  // socketed in it), the character's stats and class; defense and
-@@ -93,30 +119,42 @@ struct Fighter {
+@@ -93,30 +119,48 @@ struct Fighter {
  //   masteries (FUN_00645830), in `sum` only when the weapon is their
  //     passiveitype (the caller checks): 342 to-hit joins 119, 343 damage
  //     joins 25, 344 crit rolls first; 348 weapon block (two claws).
@@ -22714,11 +22714,18 @@ index 8843530..b3b53b4 100644
      const std::int64_t clvl = std::max<std::int64_t>(stats.get(kLevel), 1), str = stats.get(kStr), dex = stats.get(kDex);
      const ItemBase* weapon_base = nullptr;
      if (weapon && !broken(*weapon)) if (const auto found = tables.item_base.find(weapon->code); found != tables.item_base.end()) weapon_base = &found->second;   // a broken one's stats are off (FUN_0055f850)
-     // In 256ths, as game.exe keeps them.
+-    // In 256ths, as game.exe keeps them.
 -    std::int64_t low = (weapon_base ? weapon_base->mindam * (100 + weapon_stat(kMinDamagePercent)) / 100 : 1) + stat(kMinDamage) + stat(kNormalDamage),
 -                 high = (weapon_base ? weapon_base->maxdam * (100 + weapon_stat(kMaxDamagePercent) + weapon_stat(kMaxDamagePercentPerLevel) * clvl / 8) / 100 : 2) + stat(kMaxDamage) + stat(kMaxDamagePerLevel) * clvl / 8 + stat(kNormalDamage);
-+    std::int64_t low = (weapon_base ? (throwing ? weapon_base->throw_min : weapon_base->mindam) * (100 + weapon_stat(kMinDamagePercent)) / 100 : 1) + stat(throwing ? kThrowMinDamage : kMinDamage) + stat(kNormalDamage),
-+                 high = (weapon_base ? (throwing ? weapon_base->throw_max : weapon_base->maxdam) * (100 + weapon_stat(kMaxDamagePercent) + weapon_stat(kMaxDamagePercentPerLevel) * clvl / 8) / 100 : 2) + stat(throwing ? kThrowMaxDamage : kMaxDamage) + stat(kMaxDamagePerLevel) * clvl / 8 + stat(kNormalDamage);
++    // In 256ths, as game.exe keeps them (FUN_0062d300 sets base damage:
++    // low quality 3/4 floored at 1 min / 2 max, ethereal 3/2, before on-weapon %ED).
++    const auto base_damage = [&](int value, bool is_max) -> std::int64_t {
++        if (weapon && weapon->quality == 1 && value) value = std::max(value * 3 / 4, is_max ? 2 : 1);
++        if (weapon && weapon->ethereal) value = value * 3 / 2;
++        return value;
++    };
++    std::int64_t low = (weapon_base ? base_damage(throwing ? weapon_base->throw_min : weapon_base->mindam, false) * (100 + weapon_stat(kMinDamagePercent)) / 100 : 1) + stat(throwing ? kThrowMinDamage : kMinDamage) + stat(kNormalDamage),
++                 high = (weapon_base ? base_damage(throwing ? weapon_base->throw_max : weapon_base->maxdam, true) * (100 + weapon_stat(kMaxDamagePercent) + weapon_stat(kMaxDamagePercentPerLevel) * clvl / 8) / 100 : 2) + stat(throwing ? kThrowMaxDamage : kMaxDamage) + stat(kMaxDamagePerLevel) * clvl / 8 + stat(kNormalDamage);
      low = std::max<std::int64_t>(low, 1) << 8;
      high = std::max<std::int64_t>(high << 8, low + 256);
      const std::int64_t pct = std::max<std::int64_t>(stat(kDamagePercent) + stat(kPassiveMasteryMeleeDamage) + (weapon_base ? str * weapon_base->str_bonus / 100 + dex * weapon_base->dex_bonus / 100 : 0), -90);
@@ -22737,7 +22744,7 @@ index 8843530..b3b53b4 100644
      if (boots) if (const auto found = tables.item_base.find(boots->code); found != tables.item_base.end()) {
          fighter.kick_lo += found->second.mindam;
          fighter.kick_hi = std::max(fighter.kick_hi + found->second.maxdam, fighter.kick_lo);
-@@ -129,18 +167,29 @@ inline Fighter make_fighter(const Tables& tables, const d2d::d2s::Item* weapon,
+@@ -129,18 +173,29 @@ inline Fighter make_fighter(const Tables& tables, const d2d::d2s::Item* weapon,
          fighter.smite_pct = int(std::max<std::int64_t>(str * found->second.str_bonus / 100 + dex * found->second.dex_bonus / 100 + stat(kDamagePercent), -90)
                            + stat(kMaxDamagePercent) - weapon_stat(kMaxDamagePercent));
      }
@@ -22772,7 +22779,7 @@ index 8843530..b3b53b4 100644
      fighter.life_steal = int(stat(kLifeDrainMinDamage)); fighter.mana_steal = int(stat(kManaDrainMinDamage));
      fighter.ias = int(stat(kFasterAttackRate)); fighter.wsm = weapon_base ? weapon_base->speed : 0; fighter.frw = int(stat(kFasterMoveVelocity)); fighter.fhr = int(stat(kFasterGetHitRate)); fighter.fbr = int(stat(kFasterBlockRate)); fighter.fcr = int(stat(kFasterCastRate));
      fighter.defense = defense;
-@@ -148,6 +197,10 @@ inline Fighter make_fighter(const Tables& tables, const d2d::d2s::Item* weapon,
+@@ -148,6 +203,10 @@ inline Fighter make_fighter(const Tables& tables, const d2d::d2s::Item* weapon,
      fighter.dodge = int(stat(kPassiveDodge)); fighter.avoid = int(stat(kPassiveAvoid)); fighter.evade = int(stat(kPassiveEvade));
      fighter.dr_pct = int(std::min<std::int64_t>(stat(kDamageResist), 50)); fighter.dr_flat = int(stat(kNormalDamageReduction)); fighter.mdr = int(stat(kMagicDamageReduction));
      fighter.res = res;
@@ -22783,7 +22790,7 @@ index 8843530..b3b53b4 100644
      fighter.thorns = int(stat(kAttackerTakesDamage)); fighter.thorns_light = int(stat(kAttackerTakesLightningDamage)); fighter.thorns_pct = int(stat(kThornsPercent));
      fighter.life_regen = int(stat(kHitPointRegeneration)); fighter.mana_regen = int(stat(kManaRecoveryBonus));
      return fighter;
-@@ -186,11 +239,14 @@ inline int speed_frames(int base_frames, int speed_stat) {
+@@ -186,11 +245,14 @@ inline int speed_frames(int base_frames, int speed_stat) {
  }
  
  // Open wounds: bleeding per second for a character level (1.10's table in
@@ -22801,7 +22808,7 @@ index 8843530..b3b53b4 100644
  }
  
  // A monster being struck: its life now and max, defense, level, block
-@@ -200,16 +256,40 @@ struct Target {
+@@ -200,16 +262,40 @@ struct Target {
      int hit_points = 1, max_hp = 1, armor_class = 0, level = 1, block = 0;
      std::array<int, 6> res{};
      int drain = 100;
@@ -22844,7 +22851,7 @@ index 8843530..b3b53b4 100644
  inline int resisted(int dmg, int res) { return res >= 100 ? 0 : dmg * (100 - res) / 100; }
  
  // What a skill's missile carries (FUN_0064b860, the missile's Skill set):
-@@ -229,7 +309,7 @@ struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi =
+@@ -229,7 +315,7 @@ struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi =
  // ponytail: pierce against immunity is the published rule; its code in
  // game.exe isn't traced.
  inline Blow missile_blow(const MissileDamage& damage, const Target& target, const std::array<int, 4>& pierce, Rng& rng,
@@ -22853,7 +22860,7 @@ index 8843530..b3b53b4 100644
      if (damage.phys_hi > 0) {
          const int physical = rng.range(damage.phys_lo, damage.phys_hi) >> 8;
          blow.phys += physical;
-@@ -246,9 +326,17 @@ inline Blow missile_blow(const MissileDamage& damage, const Target& target, cons
+@@ -246,9 +332,17 @@ inline Blow missile_blow(const MissileDamage& damage, const Target& target, cons
          blow.poison_ticks = std::max(blow.poison_ticks, std::max(damage.elen, 1));
          return blow;
      }
@@ -22873,7 +22880,7 @@ index 8843530..b3b53b4 100644
      return blow;
  }
  
-@@ -269,22 +357,27 @@ struct Swing {
+@@ -269,22 +363,27 @@ struct Swing {
      int fire_pct = 0, cold_pct = 0, ltng_pct = 0, cold_len = 0;
      // Smite (FUN_005ce9f0): the shield's damage, sure to hit, and the record
      // marked built (flags 2), so FUN_0057dbf0 skips FUN_0057b7d0: no crit,
@@ -22914,7 +22921,7 @@ index 8843530..b3b53b4 100644
      std::int64_t low, high;                                  // 256ths
      if (swing.smite) {
          const std::int64_t smite_pct = std::max<std::int64_t>(fighter.smite_pct + swing.ed_pct, -90);
-@@ -299,6 +392,52 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -299,6 +398,52 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
          low = fighter.phys_lo + fighter.phys_lo * physical_pct / 100;
          high = fighter.phys_hi + fighter.phys_hi * physical_pct / 100;
      }
@@ -22967,7 +22974,7 @@ index 8843530..b3b53b4 100644
      std::int64_t damage = high > low ? low + rng(int(high - low)) : low;
      const int rolled = int(damage >> 8);                       // before crit: what Vengeance's elements are a share of
      // The mastery crit, critical strike and deadly strike are separate
-@@ -316,17 +455,27 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -316,17 +461,27 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
      // it a tick (record [10], 256ths).
      const std::int64_t conv = swing.conv_type >= 0 && swing.conv_type < 5 ? damage * std::clamp(swing.conv_pct, 0, 100) / 100 : 0;
      damage -= conv;
@@ -23000,7 +23007,7 @@ index 8843530..b3b53b4 100644
      static constexpr int kRes[5] = { 2, 3, 4, 5, 1 };             // element -> Target::res index
      int elem = conv > 0 && swing.conv_type != 3 ? resisted(int(conv >> 8), target.res[std::size_t(kRes[swing.conv_type])]) : 0;
      elem += resisted(rolled * swing.fire_pct / 100, target.res[2]) + resisted(rolled * swing.ltng_pct / 100, target.res[3]);
-@@ -346,11 +495,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -346,11 +501,18 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
      }
      if (conv > 0 && swing.conv_type == 2 && resisted(int(conv >> 8), target.res[4]) > 0)
          blow.chill_ticks = std::max(blow.chill_ticks, resisted(std::max(fighter.elem[2].second > 0 ? fighter.cold_len : 0, 50), target.res[4]));
@@ -23021,7 +23028,7 @@ index 8843530..b3b53b4 100644
      blow.damage = phys + elem + crushing_blow;
      return blow;
  }
-@@ -363,9 +519,10 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -363,9 +525,10 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
  // and mode not 2: walking keeps it whole), Weapon Block standing (two claws:
  // weapon class HT2), then evade
  // while moving, else dodge a swing / avoid a missile; then physical damage
@@ -23035,7 +23042,7 @@ index 8843530..b3b53b4 100644
  // FUN_0057b7d0), see chill_length. Poison (stats 57/58 = El min/max x 10,
  // 59 = Dur x 2, FUN_005a502b) is life per tick in 256ths less poison
  // resist, for its ticks less poison length reduction (the resist table at
-@@ -381,53 +538,93 @@ inline int chill_length(const Fighter& defender, int len) {
+@@ -381,53 +544,93 @@ inline int chill_length(const Fighter& defender, int len) {
  }
  // `physical` / `elemental` (fire, lightning, cold): the parts of `damage`
  // Bone Armor (22) and Cyclone Armor (25) absorb.
