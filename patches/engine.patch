@@ -5521,7 +5521,7 @@ index 0000000..be1d6cd
 +
 +}
 diff --git a/apps/d2d/town.cpp b/apps/d2d/town.cpp
-index 59369b9..f12f416 100644
+index 59369b9..6396169 100644
 --- a/apps/d2d/town.cpp
 +++ b/apps/d2d/town.cpp
 @@ -2,9 +2,16 @@
@@ -6238,7 +6238,7 @@ index 59369b9..f12f416 100644
              && !game_menu.open && npc_menu.npc < 0 && speech.npc < 0 && store.npc < 0 && !held && identify_with < 0
              && !skillbar.picking && !chat_typing && !trade_gold_typing && !(net_game && net_game->trade.state != 0);
      }
-@@ -1430,26 +1632,106 @@ auto Town::pad_act() -> void {
+@@ -1430,35 +1632,122 @@ auto Town::pad_act() -> void {
              const auto face = pad::world_step(pad_move.x, pad_move.y, kIsoW, kIsoH, 1.f);
              pad_face_x = face.x; pad_face_y = face.y;
          }
@@ -6261,7 +6261,8 @@ index 59369b9..f12f416 100644
          const int skill = left ? skillbar.left : skillbar.right;
 -        if (hit >= 0) {
 +        const auto* row=scene->skills.get(skill);const bool corpses=row&&row->target_corpse;
-+        std::vector<pad::Candidate> monsters;
++        static std::vector<pad::Candidate> monsters;
++        monsters.clear();
 +        for (const auto& monster : view.monsters){
 +            const bool eligible=corpses?(row->srvdofunc==d2d::rules::ServerDoFunction::kRevive?game::revivable_corpse(*scene,monster):game::consumable_corpse(*scene,monster)):monster.targetable();
 +            if (eligible && !monster.act5_ally && level->interaction_clear(hero_x, hero_y, monster.unit.x, monster.unit.y))
@@ -6277,6 +6278,9 @@ index 59369b9..f12f416 100644
          pad_target = -1;
 -        if (pad_move.attack_down && !pad_move.attack && !pad_move.alt) return;   // held with nothing left to hit
 -        if (left && pad_move.attack) {
+-            std::vector<pad::Candidate> drops;
+-            for (const auto& item : view.ground) drops.push_back({ item.id, item.x, item.y });
+-            if (const int pick = pad::pick_target(hero_x, hero_y, pad_face_x, pad_face_y, drops, -1, pad::Aim{ 3.5f, 3.5f, -0.2f }); pick >= 0) {
 +        if(corpses&&!pad_move.loot_only)return; // never spend a corpse skill on empty ground or a living enemy
 +        if (pad_move.attack_down && !pad_move.attack && !pad_move.alt && !pad_move.loot_only) return;   // held with nothing left to hit
 +        if (left && (pad_move.attack || pad_move.loot_only)) {
@@ -6291,7 +6295,8 @@ index 59369b9..f12f416 100644
 +                if(nearby>=0){send(cmd::Interact{-2000-nearby});return;}
 +                // A transition object (e.g. a closed trapdoor) must be operated
 +                // before its underlying warp; never select it from 4.5 cells.
-+                std::vector<pad::Candidate> transition_objects;
++                static std::vector<pad::Candidate> transition_objects;
++                transition_objects.clear();
 +                if(level)for(std::size_t i=0;i<level->npcs.size();++i){
 +                    const auto& npc=level->npcs[i];
 +                    const UnitState* state=i<view.npc_states.size()?&view.npc_states[i]:nullptr;
@@ -6310,7 +6315,8 @@ index 59369b9..f12f416 100644
 +                    send(cmd::Interact{transition_objects[std::size_t(pick)].id});return;
 +                }
 +                if(level){
-+                    std::vector<pad::Candidate> entrances;
++                    static std::vector<pad::Candidate> entrances;
++                    entrances.clear();
 +                    for(std::size_t i=0;i<level->warps.size();++i)entrances.push_back({int(i),level->warps[i].x+.5f,level->warps[i].y+.5f});
 +                    if(const int pick=pad::pick_target(hero_x,hero_y,pad_face_x,pad_face_y,entrances,-1,pad::Aim{2.f,2.f,-1.f});pick>=0){
 +                        const auto& entrance=entrances[std::size_t(pick)];send(cmd::Move{entrance.x,entrance.y,true});return;
@@ -6318,13 +6324,15 @@ index 59369b9..f12f416 100644
 +                }
 +            }
 +            // Our body is recoverable with the same interaction button as loot.
-+            std::vector<pad::Candidate> bodies;
++            static std::vector<pad::Candidate> bodies;
++            bodies.clear();
 +            for(const auto& body:view.corpses)bodies.push_back({body.which,body.x,body.y});
 +            if(const int pick=pad::pick_target(hero_x,hero_y,pad_face_x,pad_face_y,bodies,-1,pad::Aim{6.f,6.f,-1.f});pick>=0){send(cmd::Interact{-3000-bodies[std::size_t(pick)].id});return;}
 +            // Operable containers/objects win over loose items, including on Y.
 +            // Respect current animation selectability: opened chests must not
 +            // monopolize selection and make their own drops inaccessible.
-+            std::vector<pad::Candidate> objects, people;
++            static std::vector<pad::Candidate> objects, people;
++            objects.clear(); people.clear();
 +            if(level)for(std::size_t i=0;i<level->npcs.size();++i){
 +                const auto& npc=level->npcs[i];
 +                const UnitState* state=i<view.npc_states.size()?&view.npc_states[i]:nullptr;
@@ -6346,16 +6354,18 @@ index 59369b9..f12f416 100644
 +                if(pick<0)pick=pad::pick_target(hero_x,hero_y,pad_face_x,pad_face_y,people,-1,pad::Aim{4.5f,4.5f,-.2f});
 +                send(cmd::Interact{people[std::size_t(pick)].id});return;
 +            }
-             std::vector<pad::Candidate> drops;
--            for (const auto& item : view.ground) drops.push_back({ item.id, item.x, item.y });
--            if (const int pick = pad::pick_target(hero_x, hero_y, pad_face_x, pad_face_y, drops, -1, pad::Aim{ 3.5f, 3.5f, -0.2f }); pick >= 0) {
++            static std::vector<pad::Candidate> drops;
++            drops.clear();
 +            for (const auto& item:view.ground)if(!g_loot_near||pad::visible_drop(item.x-hero_x,item.y-hero_y,g_world_big,g_compact_hud?499:552))drops.push_back({item.id,item.x,item.y});
 +            const int drop=pad::pick_target(hero_x,hero_y,pad_face_x,pad_face_y,drops,-1,pad::Aim{g_loot_near?6.f:3.5f,g_loot_near?6.f:3.5f,-1.f});
 +            if (const int pick=drop; pick >= 0) {
                  send(cmd::Pickup{ drops[std::size_t(pick)].id });
                  return;
              }
-@@ -1458,7 +1740,7 @@ auto Town::pad_act() -> void {
+-            std::vector<pad::Candidate> things;      // NPCs and objects you can use
++            static std::vector<pad::Candidate> things;      // NPCs and objects you can use
++            things.clear();
+             if (level)
                  for (std::size_t i = 0; i < level->npcs.size(); ++i) {
                      const auto& npc = level->npcs[i];
                      const UnitState* state = i < view.npc_states.size() ? &view.npc_states[i] : nullptr;
@@ -6364,7 +6374,7 @@ index 59369b9..f12f416 100644
                      if (state && !state->mode.empty() && npc.root == "objects" && !(npc.selectable >> game::mode_index(state->mode) & 1)) continue;
                      things.push_back({ int(i), state ? state->x : npc.x, state ? state->y : npc.y });
                  }
-@@ -1478,9 +1760,9 @@ auto Town::pad_walk() -> void {
+@@ -1478,9 +1767,9 @@ auto Town::pad_walk() -> void {
          if (walk) {
              const auto step = pad::world_step(pad_move.x, pad_move.y, kIsoW, kIsoH, 6.f);
              // Walk or run is the run toggle's (R, the left stick's click), as with the mouse.
@@ -6376,7 +6386,7 @@ index 59369b9..f12f416 100644
          }
          pad_walking = walk;
      }
-@@ -1491,7 +1773,7 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
+@@ -1491,7 +1780,7 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
              const auto rows = skillbar.rows(on_left);
              for (std::size_t row = 0; row < rows.size(); ++row)
                  for (std::size_t col = 0; col < rows[row].size(); ++col)
@@ -6385,7 +6395,7 @@ index 59369b9..f12f416 100644
                          const auto [x, y] = skillbar.picker_at(rows, on_left, int(row), int(col));
                          return PadFocus{ 3000 + skillbar.picking, x + SkillBar::kIcon / 2, y - SkillBar::kIcon / 2 };
                      }
-@@ -1502,6 +1784,18 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
+@@ -1502,6 +1791,18 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
              const int row = game_menu.menu == 0 ? 1 : count - 1;        // the main menu: Save and Exit; a submenu: its Previous
              return PadFocus{ 1000 + game_menu.menu, int(kScreenWidth) / 2, game_menu.top() + game_menu.step() * row + count + game_menu.step() / 2 };
          }
@@ -6404,7 +6414,7 @@ index 59369b9..f12f416 100644
          if (npc_menu.npc >= 0) {
              int base = npc_menu.y;
              for (const auto& line : npc_menu.lines) {                   // the topmost line you can choose
-@@ -1519,11 +1813,56 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
+@@ -1519,11 +1820,56 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
          std::vector<pad::Point> points;
          if (!scene) return points;
          const auto centre = [&](int x, int y, int width, int height) { points.push_back({ x + width / 2, y + height / 2 }); };
@@ -6462,7 +6472,7 @@ index 59369b9..f12f416 100644
          for (const auto& [layout, panel] : grids) {
              std::vector<bool> taken(std::size_t(layout->cols * layout->rows));
              for (const auto& item : character.items) {
-@@ -1550,9 +1889,12 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
+@@ -1550,9 +1896,12 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
                      const auto [x, y] = skillbar.picker_at(rows, on_left, int(row), int(col));
                      centre(x, y - SkillBar::kIcon, SkillBar::kIcon, SkillBar::kIcon);
                  }
@@ -6476,7 +6486,7 @@ index 59369b9..f12f416 100644
              if (held) centre(96, 123, 10 * 29, 10 * 29);
              else
                  for (const auto& stock : store.tabs[std::size_t(store.tab)]) {
-@@ -1563,12 +1905,55 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
+@@ -1563,12 +1912,55 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
          return points;
      }
  
@@ -6535,7 +6545,7 @@ index 59369b9..f12f416 100644
          const auto& inv = scene->inv_layout[std::size_t(std::max(character.character_class, 0))];
          for (const auto& item : character.items) {
              if (item.location != d2d::d2s::item_location::kStored || item.panel != d2d::d2s::item_panel::kInventory) continue;
-@@ -1901,12 +2286,22 @@ auto Town::walk(const Mouse& mouse, bool over_ui, std::uint32_t frame_ms, std::u
+@@ -1901,12 +2293,22 @@ auto Town::walk(const Mouse& mouse, bool over_ui, std::uint32_t frame_ms, std::u
          // sounds, the server's frame (FUN_0052fc20) doesn't run.
          if (!net_game && game_menu.open) world_ms = frame_ms;
          bool ticked = false;
@@ -6560,7 +6570,7 @@ index 59369b9..f12f416 100644
          if (!ticked && view.level == world.level) return;
          publish();
          // What the World said, handled once the View it came in is here
-@@ -1930,11 +2325,8 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
+@@ -1930,11 +2332,8 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
                  if (level_changed->keep_map) automap.open = other_automaps[level_changed->from->layer].open;
              }
              hovered_npc = -1;
@@ -6574,7 +6584,7 @@ index 59369b9..f12f416 100644
              level_ms = frame_ms;                                  // its song comes in 3 s later
              return;
          }
-@@ -1946,15 +2338,15 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
+@@ -1946,15 +2345,15 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
              return;
          }
          const auto& open_ui = std::get<ev::OpenUI>(event);
@@ -6594,7 +6604,7 @@ index 59369b9..f12f416 100644
              return;
          }
          // A joined game's lines are the host's (0x27, net_quests): ones that
-@@ -2046,25 +2438,36 @@ auto Town::open_menu(int npc) -> void {
+@@ -2046,25 +2445,36 @@ auto Town::open_menu(int npc) -> void {
          const auto& npc_info = level->npcs[std::size_t(npc)];
          const auto& state = view.npc_states[std::size_t(npc)];
          const float dx = (npc_info.path.empty() ? npc_info.x : state.x) - view.player.x, dy = (npc_info.path.empty() ? npc_info.y : state.y) - view.player.y;
@@ -6633,7 +6643,7 @@ index 59369b9..f12f416 100644
      const int screen_w = fb_width(framebuffer);
      if (screen_w == int(kScreenWidth)) return draw_view(framebuffer, nullptr, mouse, frame_ms);
      const int off = (screen_w - int(kScreenWidth)) / 2;
-@@ -2084,8 +2487,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2084,8 +2494,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          }
          if (pmode < 0) unit.mode_ms = std::max(unit.mode_ms, walk_ms);     // a swing's end restarts it too
          const int ui_cls = kSaveClassToUi[std::max(character.character_class, 0)];
@@ -6649,7 +6659,7 @@ index 59369b9..f12f416 100644
          // The camera (and the player's unit) between the World's last two
          // ticks; a jump (a warp, devctl) snaps.
          // ponytail: the other units move at the tick rate, as game.exe draws them.
-@@ -2095,12 +2504,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2095,12 +2511,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          cam_y = jump ? unit.y : prev_y + (unit.y - prev_y) * blend;
          state_clock.now = frame_ms;
          view_units(*scene, view, cam_x, cam_y, &merc_label, extra, den_beams, frame_ms, &character.name, std::max(character.character_class, 0), &state_clock);
@@ -6665,7 +6675,7 @@ index 59369b9..f12f416 100644
          if (net_game) {
              for (const auto& said : std::exchange(net_game->overheads, {})) {
                  const auto number = std::strtoul(said.text.c_str(), nullptr, 10);
-@@ -2143,7 +2554,17 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2143,7 +2561,17 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          std::uint32_t mode_ms = unit.mode_ms;
          float rate = pmode >= 0 && pmode != kModeDD ? view.prate : 1.f;
          if (!view.seq.empty() && attack_mode(pmode)) { std::tie(mode, mode_ms) = view_seq(*scene, int(cls), view, frame_ms); rate = 1.f; }   // an SQ skill's frame
@@ -6684,7 +6694,7 @@ index 59369b9..f12f416 100644
          render_ingame(framebuffer, *scene, *view.level, ui_cls,
                        view.gfx,
                        character.name, character.hardcore,
-@@ -2156,9 +2577,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2156,9 +2584,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
                        nullptr, nullptr, nullptr, extra, rate, light.pal ? &light : nullptr, level->rain ? &rain : nullptr,
                        !(pmode == kModeDD && !view.corpses.empty()),    // dead, the corpse lies there instead
                        &player_look, alt_held || (SDL_GetModState() & SDL_KMOD_ALT) != 0,   // D2's "Show Items" (Alt)
@@ -6701,7 +6711,7 @@ index 59369b9..f12f416 100644
          if (net_game && net_game->trade.state != 0) {
              std::vector<d2d::d2s::Item> theirs;
              for (const auto& [id, stocked] : net_game->store_items) {
-@@ -2173,8 +2599,8 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2173,8 +2606,8 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
              draw_trade(framebuffer, *scene, trade.state, with.empty() ? std::string("Another player") : with, character.name, theirs, trade.ours, trade.their_gold,
                         trade.our_gold, trade_gold_typing ? &*trade_gold_typing : nullptr, held ? -1 : mouse.x, held ? -1 : mouse.y, nullptr);
          }
@@ -6712,7 +6722,7 @@ index 59369b9..f12f416 100644
          if (quest_log_was_open && !quest_log.open) {    // shut by any means (FUN_00455ae0 → FUN_004a28d0)
              quest_log.open = true;
              quest_log_close(quest_log, quest_bits(), quest_state());
-@@ -2187,10 +2613,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2187,10 +2620,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
                              skill_pressed, held ? -1 : mouse.x, held ? -1 : mouse.y);
          if (waypoint.open)
              draw_waypoints(framebuffer, *scene, waypoint, character.header, character.expansion, level->id, mouse.x, mouse.y);
