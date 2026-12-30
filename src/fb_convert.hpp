@@ -89,8 +89,16 @@ inline void convert_frame(std::span<const std::uint8_t> rgba, unsigned width, un
     }
     // Divide once per output column/row, rather than twice per pixel. ARMv7
     // otherwise calls software 64-bit division hundreds of thousands of times.
-    std::vector<std::size_t> columns(dw);
-    for (unsigned x = 0; x < dw; ++x) columns[x] = std::size_t(std::uint64_t(x) * width / dw) * 4;
+    // Reuse a thread-local scratch table across frames and skip recomputation
+    // when input/output widths are unchanged (safe for async present).
+    static thread_local std::vector<std::size_t> columns;
+    static thread_local unsigned cached_dw = 0, cached_width = 0;
+    if (cached_dw != dw || cached_width != width || columns.size() != dw) {
+        columns.resize(dw);
+        for (unsigned x = 0; x < dw; ++x) columns[x] = std::size_t(std::uint64_t(x) * width / dw) * 4;
+        cached_dw = dw;
+        cached_width = width;
+    }
     // Common Mini 32-bit BGRA scanout: fixed channel positions, no borders.
     // Avoid the per-pixel variable shifts and variable-size memcpy fallback.
     if (f.bits == 32 && dw == f.width && dh == f.height && f.red.offset == 16 && f.red.length == 8
