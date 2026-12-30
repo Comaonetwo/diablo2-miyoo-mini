@@ -23925,7 +23925,7 @@ index dffab18..71f71d7 100644
  }
  
 diff --git a/components/rules/rules.hpp b/components/rules/rules.hpp
-index 566d39d..7f5be91 100644
+index 566d39d..42a33e7 100644
 --- a/components/rules/rules.hpp
 +++ b/components/rules/rules.hpp
 @@ -39,6 +39,8 @@ struct ItemInfo {
@@ -25127,6 +25127,48 @@ index 566d39d..7f5be91 100644
      const auto [width, height] = item_size(tables, item.code);
      const bool autobelt = base != tables.item_base.end() && base->second.autobelt;
      if (type_row != tables.types.end() && type_row->second.beltable && width == 1 && height == 1 && (autobelt || (item.code != "isc" && item.code != "tsc"))) {
+@@ -1739,17 +2195,36 @@ inline Pickup pick_up(const Tables& tables, std::vector<d2d::d2s::Item>& items,
+     return Pickup::kGone;
+ }
+ 
+-// Cain's "Identify Items": the carried and worn ones. Returns how many.
+-// ponytail: the server's scope isn't traced (stash and cube are left).
++// Cain's "Identify Items" (LoD 1.14d): worn, belt, inventory, and items
++// inside the Horadric Cube when the cube ("box") is carried in the inventory.
++// Items in the stash, or inside a cube kept in the stash, are left untouched.
++inline bool cube_in_inventory(const std::vector<d2d::d2s::Item>& items) {
++    return std::ranges::any_of(items, [](const auto& item) {
++        return item.code == "box"
++            && item.location == d2d::d2s::item_location::kStored
++            && item.panel == d2d::d2s::item_panel::kInventory;
++    });
++}
++inline bool cain_identifiable(const d2d::d2s::Item& item, bool has_cube) {
++    if (item.identified) return false;
++    if (item.location == d2d::d2s::item_location::kEquipped || item.location == d2d::d2s::item_location::kBelt)
++        return true;
++    if (item.location != d2d::d2s::item_location::kStored)
++        return false;
++    return item.panel == d2d::d2s::item_panel::kInventory
++        || (has_cube && item.panel == d2d::d2s::item_panel::kCube);
++}
+ inline int unidentified(const std::vector<d2d::d2s::Item>& items) {
+-    return int(std::ranges::count_if(items, [](const auto& item) {
+-        return !item.identified && (item.location == d2d::d2s::item_location::kEquipped || item.location == d2d::d2s::item_location::kBelt || (item.location == d2d::d2s::item_location::kStored && item.panel == d2d::d2s::item_panel::kInventory));
++    const bool has_cube = cube_in_inventory(items);
++    return int(std::ranges::count_if(items, [has_cube](const auto& item) {
++        return cain_identifiable(item, has_cube);
+     }));
+ }
+ inline int identify_all(std::vector<d2d::d2s::Item>& items) {
++    const bool has_cube = cube_in_inventory(items);
+     int count = 0;
+     for (auto& item : items)
+-        if (!item.identified && (item.location == d2d::d2s::item_location::kEquipped || item.location == d2d::d2s::item_location::kBelt || (item.location == d2d::d2s::item_location::kStored && item.panel == d2d::d2s::item_panel::kInventory))) {
++        if (cain_identifiable(item, has_cube)) {
+             item.identified = true;
+             ++count;
+         }
 diff --git a/components/rules/shrines.hpp b/components/rules/shrines.hpp
 index af0a6ed..5b267c0 100644
 --- a/components/rules/shrines.hpp

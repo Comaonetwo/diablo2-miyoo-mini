@@ -599,3 +599,7 @@ add_game_data_test(antidote-thawing d2-antidote-thawing-test)
 add_executable(d2-hit-flee-target-test tests/hit_flee_target.cpp src/disc_stream.cpp)
 target_link_libraries(d2-hit-flee-target-test PRIVATE game)
 add_game_data_test(hit-flee-target d2-hit-flee-target-test)
+
+add_executable(d2-cain-identify-cube-test tests/cain_identify_cube.cpp)
+target_include_directories(d2-cain-identify-cube-test PRIVATE work/sources/d2decomped/components/rules work/sources/d2decomped/components/d2s work/sources/d2decomped/components/txt)
+add_test(NAME cain-identify-cube COMMAND d2-cain-identify-cube-test)
