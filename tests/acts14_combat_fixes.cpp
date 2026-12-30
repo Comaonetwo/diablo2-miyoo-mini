@@ -340,6 +340,7 @@ int main(int argc, char** argv) try {
         std::puts("PASS 5: Enchanted summoned pet carries fire damage in pet_attack_fighter and hurts physical-immune targets");
     }
 
+
     // 6. Static Field enforces DifficultyLevels.txt StaticFieldMin (0% / 33% / 50%),
     //    never kills a monster, respects lightning immunity, and applies non-immune pierce.
     {
@@ -363,23 +364,6 @@ int main(int argc, char** argv) try {
                 ring.location = item_location::kEquipped;
                 ring.slot = body_location::kRightRing;
                 ring.props = { { kPassiveLightningPierce, 0, pierce_ltng } };
-    // Corpse Explosion applies passive fire pierce to non-immune targets without breaking fire immunity.
-    {
-        const int ce_id = d.skills.by_name.at("Corpse Explosion");
-        const auto* ce = d.skills.get(ce_id);
-        CHECK(ce != nullptr);
-        Level area = make_open_level(2);
-        auto run_ce = [&](int fire_res, int fire_pierce) {
-            d2d::rules::Rng rng{ 777 };
-            auto made = new_character(d, kNecromancer, "CeNecro", false, true, rng);
-            Character c;
-            c.name = made.header.name; c.header = made.header; c.character_class = kNecromancer;
-            c.stats = made.stats; c.items = made.items;
-            c.stats.values[kLevel] = 40;
-            if (fire_pierce > 0) {
-                auto ring = d2d::rules::generate_item(d.rules, "rin", 30, 4, rng);
-                ring.location = item_location::kEquipped; ring.slot = body_location::kRightRing;
-                ring.props = { { kPassiveFirePierce, 0, fire_pierce } };
                 c.items.push_back(ring);
             }
             World w(&d, -1, -1);
@@ -438,6 +422,31 @@ int main(int argc, char** argv) try {
             CHECK(single(25) < single(0));
         }
         std::puts("PASS 6: Static Field respects DifficultyLevels.txt 0%/33%/50% HP floor, lightning immunity and non-immune pierce");
+    }
+
+
+
+    // Corpse Explosion applies passive fire pierce to non-immune targets without breaking fire immunity.
+    {
+        const int ce_id = d.skills.by_name.at("Corpse Explosion");
+        const auto* ce = d.skills.get(ce_id);
+        CHECK(ce != nullptr);
+        Level area = make_open_level(2);
+        auto run_ce = [&](int fire_res, int fire_pierce) {
+            d2d::rules::Rng rng{ 777 };
+            auto made = new_character(d, kNecromancer, "CeNecro", false, true, rng);
+            Character c;
+            c.name = made.header.name; c.header = made.header; c.character_class = kNecromancer;
+            c.stats = made.stats; c.items = made.items;
+            c.stats.values[kLevel] = 40;
+            if (fire_pierce > 0) {
+                auto ring = d2d::rules::generate_item(d.rules, "rin", 30, 4, rng);
+                ring.location = item_location::kEquipped; ring.slot = body_location::kRightRing;
+                ring.props = { { kPassiveFirePierce, 0, fire_pierce } };
+                c.items.push_back(ring);
+            }
+            World w(&d, -1, -1);
+            w.character = c;
             w.arrive(&area, 20.f, 20.f, "ce");
             w.fight.update_fighters(1000);
             w.fight.rng = d2d::rules::Rng{ 888 };

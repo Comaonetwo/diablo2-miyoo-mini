@@ -599,3 +599,116 @@ add_game_data_test(antidote-thawing d2-antidote-thawing-test)
 add_executable(d2-hit-flee-target-test tests/hit_flee_target.cpp src/disc_stream.cpp)
 target_link_libraries(d2-hit-flee-target-test PRIVATE game)
 add_game_data_test(hit-flee-target d2-hit-flee-target-test)
+
+# COMBAT-018
+  add_executable(d2-attacker-takes-light-test tests/attacker_takes_light.cpp)
+  target_link_libraries(d2-attacker-takes-light-test PRIVATE rules)
+  add_test(NAME attacker-takes-light COMMAND d2-attacker-takes-light-test)
+
+# COMBAT-019
+add_executable(d2-normal-damage-test tests/normal_damage.cpp)
+target_link_libraries(d2-normal-damage-test PRIVATE rules)
+add_test(NAME normal-damage-stat-111 COMMAND d2-normal-damage-test)
+
+  add_executable(d2-damage-target-ac-test tests/damage_target_ac.cpp)
+  target_link_libraries(d2-damage-target-ac-test PRIVATE rules)
+  add_test(NAME damage-target-ac COMMAND d2-damage-target-ac-test)
+
+add_executable(d2-add-experience-test tests/add_experience.cpp src/disc_stream.cpp)
+target_link_libraries(d2-add-experience-test PRIVATE game)
+add_game_data_test(add-experience d2-add-experience-test)
+
+  add_executable(d2-knockback-rules-test tests/knockback_rules.cpp)
+  target_link_libraries(d2-knockback-rules-test PRIVATE rules)
+  target_compile_options(d2-knockback-rules-test PRIVATE -UNDEBUG)
+  add_test(NAME knockback-rules COMMAND d2-knockback-rules-test)
+
+# COMBAT-023
+  add_executable(d2-player-freeze-flags-test tests/player_freeze_flags.cpp)
+  target_link_libraries(d2-player-freeze-flags-test PRIVATE rules)
+  add_test(NAME player-freeze-flags COMMAND d2-player-freeze-flags-test)
+
+add_executable(d2-player-plr-cap-test tests/player_plr_cap.cpp src/disc_stream.cpp)
+target_link_libraries(d2-player-plr-cap-test PRIVATE game)
+add_game_data_test(player-plr-cap d2-player-plr-cap-test)
+
+# SKILL-008
+  add_executable(d2-smite-shield-dmg-test tests/smite_shield_dmg.cpp)
+  target_link_libraries(d2-smite-shield-dmg-test PRIVATE rules)
+  add_test(NAME smite-shield-dmg COMMAND d2-smite-shield-dmg-test)
+
+  add_executable(d2-weapon-block-dual-claw-test tests/weapon_block_dual_claw.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-weapon-block-dual-claw-test PRIVATE game)
+  add_game_data_test(weapon-block-dual-claw d2-weapon-block-dual-claw-test)
+
+# SKILL-010
+add_executable(d2-mastery-crit-ds-test tests/mastery_crit_ds.cpp)
+target_link_libraries(d2-mastery-crit-ds-test PRIVATE rules)
+target_compile_options(d2-mastery-crit-ds-test PRIVATE -UNDEBUG)
+add_test(NAME mastery-crit-ds COMMAND d2-mastery-crit-ds-test)
+
+add_executable(d2-curse-duration-test tests/curse_duration.cpp)
+target_link_libraries(d2-curse-duration-test PRIVATE game)
+add_test(NAME curse-duration-bounds COMMAND d2-curse-duration-test)
+
+add_executable(d2-open-wounds-curve-test tests/open_wounds_curve.cpp)
+target_link_libraries(d2-open-wounds-curve-test PRIVATE game)
+add_test(NAME open-wounds-curve COMMAND d2-open-wounds-curve-test)
+
+  add_executable(d2-hit-chance-bounds-test tests/hit_chance_bounds.cpp)
+  target_link_libraries(d2-hit-chance-bounds-test PRIVATE rules)
+  add_test(NAME hit-chance-bounds COMMAND d2-hit-chance-bounds-test)
+
+add_executable(d2-attack-ticks-clamp-test tests/attack_ticks_clamp.cpp)
+target_link_libraries(d2-attack-ticks-clamp-test PRIVATE game)
+add_test(NAME attack-ticks-eias-clamp COMMAND d2-attack-ticks-clamp-test)
+
+  add_executable(d2-item-req-percent-test tests/item_req_percent.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-item-req-percent-test PRIVATE game)
+  add_test(NAME item-req-percent COMMAND d2-item-req-percent-test)
+
+# ITEM-003
+add_executable(d2-item-lightradius-test tests/item_lightradius.cpp src/disc_stream.cpp)
+target_link_libraries(d2-item-lightradius-test PRIVATE game)
+add_game_data_test(item-lightradius d2-item-lightradius-test)
+
+  add_executable(d2-item-pierce-cap-test tests/item_pierce_cap.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-item-pierce-cap-test PRIVATE game)
+  add_game_data_test(item-pierce-cap d2-item-pierce-cap-test)
+
+  add_executable(d2-item-indestructible-test tests/item_indestructible.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-item-indestructible-test PRIVATE game)
+  add_game_data_test(item-indestructible d2-item-indestructible-test)
+
+  add_executable(d2-replenish-durability-test tests/replenish_durability.cpp)
+  target_link_libraries(d2-replenish-durability-test PRIVATE rules)
+  add_test(NAME replenish-durability COMMAND d2-replenish-durability-test)
+
+  add_executable(d2-replenish-quantity-test tests/replenish_quantity.cpp)
+  target_link_libraries(d2-replenish-quantity-test PRIVATE rules)
+  add_test(NAME replenish-quantity COMMAND d2-replenish-quantity-test)
+
+  add_executable(d2-extra-stack-test tests/extra_stack.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-extra-stack-test PRIVATE game)
+  add_test(NAME extra-stack-max-stack COMMAND d2-extra-stack-test)
+
+  add_executable(d2-max-sockets-test tests/max_sockets.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-max-sockets-test PRIVATE game)
+  add_game_data_test(max-sockets d2-max-sockets-test)
+
+  add_executable(d2-merc-can-equip-test tests/merc_can_equip.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-merc-can-equip-test PRIVATE game)
+  add_test(NAME mercenary-can-equip COMMAND d2-merc-can-equip-test)
+
+  add_executable(d2-merc-wearer-excl-test tests/merc_wearer_excl.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-merc-wearer-excl-test PRIVATE game)
+  add_test(NAME merc-wearer-excluding COMMAND d2-merc-wearer-excl-test)
+
+  add_executable(d2-merc-item-move-test tests/merc_item_move.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-merc-item-move-test PRIVATE game)
+  add_test(NAME merc-item-move-atomic-swap COMMAND d2-merc-item-move-test)
+
+add_executable(d2-attacker-takes-damage-test tests/attacker_takes_damage.cpp src/disc_stream.cpp)
+target_link_libraries(d2-attacker-takes-damage-test PRIVATE game)
+add_game_data_test(attacker-takes-damage d2-attacker-takes-damage-test)
+
