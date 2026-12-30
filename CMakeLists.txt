@@ -112,6 +112,10 @@ add_test(NAME compact-table-ownership COMMAND d2-data-test)
 add_executable(d2-gold-pad-test tests/gold_pad.cpp)
 target_include_directories(d2-gold-pad-test PRIVATE src)
 add_test(NAME gold-keypad COMMAND d2-gold-pad-test)
+add_executable(d2-d2s-safety-roundtrip-test tests/d2s_safety_roundtrip.cpp)
+target_include_directories(d2-d2s-safety-roundtrip-test PRIVATE work/sources/d2decomped/components/d2s work/sources/d2decomped/components/txt)
+target_link_libraries(d2-d2s-safety-roundtrip-test PRIVATE d2s)
+add_test(NAME d2s-safety-roundtrip COMMAND d2-d2s-safety-roundtrip-test)
 add_executable(d2-stash-gold-test tests/stash_gold.cpp src/disc_stream.cpp)
 target_link_libraries(d2-stash-gold-test PRIVATE game)
 add_test(NAME stash-gold-rules COMMAND d2-stash-gold-test)
@@ -208,6 +212,9 @@ if(D2_BUILD_DESKTOP)
   add_executable(d2-belt-refill-test tests/belt_refill.cpp)
   target_link_libraries(d2-belt-refill-test PRIVATE rules)
   add_test(NAME belt-refill-invariants COMMAND d2-belt-refill-test)
+  add_executable(d2-belt-swap-safety-test tests/belt_swap_safety.cpp)
+  target_link_libraries(d2-belt-swap-safety-test PRIVATE rules)
+  add_test(NAME belt-swap-safety COMMAND d2-belt-swap-safety-test)
   add_executable(d2-world-smoke tests/world_smoke.cpp src/disc_stream.cpp)
   target_link_libraries(d2-world-smoke PRIVATE game)
   set(app "${CMAKE_CURRENT_SOURCE_DIR}/work/sources/d2decomped/apps/d2d")
@@ -298,6 +305,9 @@ endif()
 if(TARGET game)
   add_executable(d2-item-effects-test tests/item_effects.cpp src/disc_stream.cpp)
   target_link_libraries(d2-item-effects-test PRIVATE game)
+  add_executable(d2-rest-in-peace-test tests/rest_in_peace.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-rest-in-peace-test PRIVATE game)
+  add_game_data_test(rest-in-peace d2-rest-in-peace-test)
   add_test(NAME item-procs-auras-merc COMMAND d2-item-effects-test)
   add_executable(d2-cube-completion-test tests/cube_completion.cpp src/disc_stream.cpp)
   target_link_libraries(d2-cube-completion-test PRIVATE game)
@@ -325,10 +335,20 @@ if(TARGET dcc)
   add_test(NAME composite-frame-cache COMMAND d2-composite-frame-cache-test)
 endif()
 
+add_executable(d2-automap-safety-test tests/automap_safety.cpp)
+target_include_directories(d2-automap-safety-test PRIVATE work/sources/d2decomped/components/d2s)
+target_compile_options(d2-automap-safety-test PRIVATE -UNDEBUG)
+add_test(NAME automap-index-safety COMMAND d2-automap-safety-test)
 add_executable(d2-town-automap-test tests/town_automap.cpp)
 target_include_directories(d2-town-automap-test PRIVATE work/sources/d2decomped/apps/d2d)
 add_test(NAME town-automap-miniatures COMMAND d2-town-automap-test)
 if(TARGET rules)
+  add_executable(d2-itd-test tests/itd_test.cpp)
+  target_link_libraries(d2-itd-test PRIVATE rules)
+  add_test(NAME ignore-target-defense COMMAND d2-itd-test)
+  add_executable(d2-fractional-target-ac-test tests/fractional_target_ac.cpp)
+  target_link_libraries(d2-fractional-target-ac-test PRIVATE rules)
+  add_test(NAME fractional-target-ac COMMAND d2-fractional-target-ac-test)
   add_executable(d2-light-grid-test tests/light_grid.cpp)
   target_link_libraries(d2-light-grid-test PRIVATE rules)
   add_test(NAME light-grid-equivalence COMMAND d2-light-grid-test)
@@ -336,6 +356,10 @@ if(TARGET rules)
   target_link_libraries(d2-skill-rules-test PRIVATE rules)
   target_compile_options(d2-skill-rules-test PRIVATE -UNDEBUG)
   add_test(NAME skill-passives-and-summons COMMAND d2-skill-rules-test)
+  add_executable(d2-slow-target-test tests/slow_target.cpp)
+  target_link_libraries(d2-slow-target-test PRIVATE rules)
+  target_compile_options(d2-slow-target-test PRIVATE -UNDEBUG)
+  add_test(NAME slow-target COMMAND d2-slow-target-test)
 endif()
 
 add_executable(d2-heap-reuse-test tests/heap_reuse.cpp src/vendor/dlmalloc.c)
@@ -374,24 +398,208 @@ target_include_directories(d2-loot-labels-test PRIVATE src)
 target_compile_options(d2-loot-labels-test PRIVATE -UNDEBUG)
 add_test(NAME combat-loot-labels COMMAND d2-loot-labels-test)
 
+add_executable(d2-find-item-nodrop-test tests/find_item_nodrop.cpp src/disc_stream.cpp)
+target_include_directories(d2-find-item-nodrop-test PRIVATE src)
+target_link_libraries(d2-find-item-nodrop-test PRIVATE game dcc)
+add_game_data_test(find-item-nodrop d2-find-item-nodrop-test)
+add_executable(d2-perlevel-hp-mana-test tests/perlevel_hp_mana.cpp src/disc_stream.cpp)
+target_link_libraries(d2-perlevel-hp-mana-test PRIVATE game)
+add_game_data_test(perlevel-hp-mana d2-perlevel-hp-mana-test)
+
+add_executable(d2-perlevel-mana-test tests/perlevel_mana.cpp src/disc_stream.cpp)
+target_link_libraries(d2-perlevel-mana-test PRIVATE game)
+add_game_data_test(perlevel-mana d2-perlevel-mana-test)
+add_executable(d2-merc-mf-gf-test tests/merc_mf_gf.cpp src/disc_stream.cpp)
+target_link_libraries(d2-merc-mf-gf-test PRIVATE game)
+add_game_data_test(merc-mf-gf d2-merc-mf-gf-test)
+add_executable(d2-fight-lifetime-soak-test tests/fight_lifetime_soak.cpp src/disc_stream.cpp)
+target_include_directories(d2-fight-lifetime-soak-test PRIVATE src)
+target_link_libraries(d2-fight-lifetime-soak-test PRIVATE game dcc)
+add_game_data_test(fight-lifetime-soak d2-fight-lifetime-soak-test)
+
 add_executable(d2-combat-feedback-test tests/combat_feedback.cpp src/disc_stream.cpp)
 target_include_directories(d2-combat-feedback-test PRIVATE src)
 target_link_libraries(d2-combat-feedback-test PRIVATE game dcc)
 add_game_data_test(combat-feedback d2-combat-feedback-test)
 
+add_executable(d2-exp-ratio-test tests/exp_ratio.cpp src/disc_stream.cpp)
+target_link_libraries(d2-exp-ratio-test PRIVATE game)
+add_game_data_test(exp-ratio d2-exp-ratio-test)
+add_executable(d2-merc-xp-test tests/merc_xp.cpp src/disc_stream.cpp)
+target_link_libraries(d2-merc-xp-test PRIVATE game)
+add_game_data_test(merc-xp d2-merc-xp-test)
+add_executable(d2-mana-after-kill-test tests/mana_after_kill.cpp src/disc_stream.cpp)
+target_link_libraries(d2-mana-after-kill-test PRIVATE game)
+add_game_data_test(mana-after-kill d2-mana-after-kill-test)
+
+add_executable(d2-heal-after-kill-test tests/heal_after_kill.cpp src/disc_stream.cpp)
+target_link_libraries(d2-heal-after-kill-test PRIVATE game)
+add_game_data_test(heal-after-kill d2-heal-after-kill-test)
+
+add_executable(d2-heal-after-demon-kill-test tests/heal_after_demon_kill.cpp src/disc_stream.cpp)
+target_link_libraries(d2-heal-after-demon-kill-test PRIVATE game)
+add_game_data_test(heal-after-demon-kill d2-heal-after-demon-kill-test)
+add_executable(d2-freeze-target-item-test tests/freeze_target_item.cpp src/disc_stream.cpp)
+target_link_libraries(d2-freeze-target-item-test PRIVATE game)
+add_game_data_test(freeze-target-item d2-freeze-target-item-test)
+
 add_executable(d2-act5-quest-fixes-test tests/act5_quest_fixes.cpp src/disc_stream.cpp)
 target_link_libraries(d2-act5-quest-fixes-test PRIVATE game)
 add_game_data_test(act5-quest-fixes d2-act5-quest-fixes-test)
+
+add_executable(d2-ancients-panel-refresh-test tests/ancients_panel_refresh.cpp src/disc_stream.cpp)
+target_link_libraries(d2-ancients-panel-refresh-test PRIVATE game)
+add_game_data_test(ancients-panel-refresh d2-ancients-panel-refresh-test)
 
 add_executable(d2-acts14-bugfixes-test tests/acts14_bugfixes.cpp src/disc_stream.cpp)
 target_link_libraries(d2-acts14-bugfixes-test PRIVATE game)
 add_game_data_test(acts14-bugfixes d2-acts14-bugfixes-test)
 
+add_executable(d2-open-wounds-test tests/open_wounds.cpp src/disc_stream.cpp)
+target_link_libraries(d2-open-wounds-test PRIVATE game)
+add_game_data_test(open-wounds d2-open-wounds-test)
+add_executable(d2-monster-regen-test tests/monster_regen.cpp src/disc_stream.cpp)
+target_link_libraries(d2-monster-regen-test PRIVATE game)
+add_game_data_test(monster-regen d2-monster-regen-test)
+
 add_executable(d2-act5-interactions-test tests/act5_interactions.cpp src/disc_stream.cpp)
 target_link_libraries(d2-act5-interactions-test PRIVATE game)
 add_game_data_test(act5-interactions d2-act5-interactions-test)
+
+add_executable(d2-skill-quest-rules-test tests/skill_quest_rules.cpp src/disc_stream.cpp)
+target_link_libraries(d2-skill-quest-rules-test PRIVATE game)
+add_game_data_test(skill-quest-rules d2-skill-quest-rules-test)
+add_executable(d2-difficulty-leech-test tests/difficulty_leech.cpp src/disc_stream.cpp)
+target_link_libraries(d2-difficulty-leech-test PRIVATE game)
+add_game_data_test(difficulty-leech d2-difficulty-leech-test)
+add_executable(d2-exp-rules-test tests/exp_rules.cpp)
+target_link_libraries(d2-exp-rules-test PRIVATE game)
+add_test(NAME experience-level-diff-rules COMMAND d2-exp-rules-test)
 
 add_executable(d2-acts14-combat-fixes-test tests/acts14_combat_fixes.cpp src/disc_stream.cpp)
 target_include_directories(d2-acts14-combat-fixes-test PRIVATE src)
 target_link_libraries(d2-acts14-combat-fixes-test PRIVATE game dcc)
 add_game_data_test(acts14-combat-fixes d2-acts14-combat-fixes-test)
+
+add_executable(d2-unique-minion-test tests/unique_minion.cpp src/disc_stream.cpp)
+target_link_libraries(d2-unique-minion-test PRIVATE game)
+add_game_data_test(unique_minion d2-unique-minion-test)
+add_executable(d2-merc-conditions-test tests/merc_conditions.cpp src/disc_stream.cpp)
+target_link_libraries(d2-merc-conditions-test PRIVATE game)
+add_game_data_test(merc_conditions d2-merc-conditions-test)
+
+# COMBAT-003
+  add_executable(d2-demon-undead-stats-test tests/demon_undead_stats.cpp)
+  target_link_libraries(d2-demon-undead-stats-test PRIVATE rules)
+  add_test(NAME demon-undead-stats COMMAND d2-demon-undead-stats-test "${CMAKE_SOURCE_DIR}/work/game-data")
+
+# COMBAT-004
+  add_executable(d2-undead-damage-test tests/undead_damage.cpp)
+  target_link_libraries(d2-undead-damage-test PRIVATE rules)
+  add_test(NAME undead-damage COMMAND d2-undead-damage-test "${CMAKE_SOURCE_DIR}/work/game-data")
+
+# COMBAT-005
+  add_executable(d2-demon-ar-test tests/demon_ar.cpp)
+  target_link_libraries(d2-demon-ar-test PRIVATE rules)
+  add_test(NAME demon-ar COMMAND d2-demon-ar-test)
+
+# COMBAT-006
+  add_executable(d2-undead-ar-test tests/undead_ar.cpp)
+  target_link_libraries(d2-undead-ar-test PRIVATE rules)
+  add_test(NAME undead-ar COMMAND d2-undead-ar-test "${CMAKE_SOURCE_DIR}/work/game-data")
+
+# COMBAT-010
+add_executable(d2-damage-to-mana-test tests/damage_to_mana.cpp src/disc_stream.cpp)
+target_include_directories(d2-damage-to-mana-test PRIVATE src)
+target_link_libraries(d2-damage-to-mana-test PRIVATE game dcc)
+add_game_data_test(damage-to-mana d2-damage-to-mana-test)
+
+
+# COMBAT-013
+add_executable(d2-hit-blinds-target-test tests/hit_blinds_target.cpp src/disc_stream.cpp)
+target_link_libraries(d2-hit-blinds-target-test PRIVATE game)
+add_game_data_test(hit-blinds-target d2-hit-blinds-target-test)
+
+# COMBAT-016
+  add_executable(d2-pet-monster-blow-test tests/pet_monster_blow.cpp)
+  target_link_libraries(d2-pet-monster-blow-test PRIVATE rules)
+  add_test(NAME pet-monster-blow-defense COMMAND d2-pet-monster-blow-test)
+
+# PERLVL-003
+add_executable(d2-perlevel-mf-gf-test tests/perlevel_mf_gf.cpp src/disc_stream.cpp)
+target_link_libraries(d2-perlevel-mf-gf-test PRIVATE game)
+add_game_data_test(perlevel-mf-gf d2-perlevel-mf-gf-test)
+
+
+# PERLVL-004
+add_executable(d2-perlevel-attrs-test tests/perlevel_attrs.cpp src/disc_stream.cpp)
+target_link_libraries(d2-perlevel-attrs-test PRIVATE game)
+add_game_data_test(perlevel-attrs d2-perlevel-attrs-test)
+
+
+# PERLVL-005
+add_executable(d2-perlevel-resists-test tests/perlevel_resists.cpp src/disc_stream.cpp)
+target_link_libraries(d2-perlevel-resists-test PRIVATE game)
+add_game_data_test(perlevel-resists d2-perlevel-resists-test)
+
+
+# PERLVL-006
+  add_executable(d2-perlevel-absorb-test tests/perlevel_absorb.cpp)
+  target_link_libraries(d2-perlevel-absorb-test PRIVATE rules)
+  add_test(NAME perlevel-flat-absorb COMMAND d2-perlevel-absorb-test)
+
+# PERLVL-007
+  add_executable(d2-perlevel-procs-test tests/perlevel_procs.cpp)
+  target_link_libraries(d2-perlevel-procs-test PRIVATE rules)
+  target_compile_options(d2-perlevel-procs-test PRIVATE -UNDEBUG)
+  add_game_data_test(perlevel-procs d2-perlevel-procs-test)
+
+# PERLVL-011
+add_executable(d2-armor-perlevel-parity-test tests/armor_perlevel_parity.cpp src/disc_stream.cpp)
+target_link_libraries(d2-armor-perlevel-parity-test PRIVATE game)
+add_game_data_test(armor-perlevel-parity d2-armor-perlevel-parity-test)
+
+
+# INV-002
+  add_executable(d2-reduced-prices-test tests/reduced_prices.cpp)
+  target_link_libraries(d2-reduced-prices-test PRIVATE game)
+  add_test(NAME reduced-prices-cap COMMAND d2-reduced-prices-test)
+
+# LOOT-002
+  add_executable(d2-drop-quality-bounds-test tests/drop_quality_bounds.cpp)
+  target_link_libraries(d2-drop-quality-bounds-test PRIVATE rules)
+  add_test(NAME drop-quality-bounds COMMAND d2-drop-quality-bounds-test)
+
+# QUEST-002
+add_executable(d2-malus-stand-test tests/malus_stand.cpp src/disc_stream.cpp)
+target_link_libraries(d2-malus-stand-test PRIVATE game)
+add_game_data_test(malus-stand d2-malus-stand-test)
+
+
+# QUEST-003
+add_executable(d2-town-healers-test tests/town_healers.cpp src/disc_stream.cpp)
+target_link_libraries(d2-town-healers-test PRIVATE game)
+add_game_data_test(town-healers d2-town-healers-test)
+
+
+# WORLD-001
+
+add_executable(d2-waypoints-isolation-test tests/waypoints_isolation.cpp)
+target_include_directories(d2-waypoints-isolation-test PRIVATE work/sources/d2decomped/components/d2s work/sources/d2decomped/components/txt)
+add_game_data_test(waypoints-isolation d2-waypoints-isolation-test)
+
+# WORLD-002
+add_executable(d2-antidote-thawing-test tests/antidote_thawing.cpp src/disc_stream.cpp)
+target_include_directories(d2-antidote-thawing-test PRIVATE src)
+target_link_libraries(d2-antidote-thawing-test PRIVATE game dcc)
+add_game_data_test(antidote-thawing d2-antidote-thawing-test)
+
+
+# COMBAT-014
+add_executable(d2-hit-flee-target-test tests/hit_flee_target.cpp src/disc_stream.cpp)
+target_link_libraries(d2-hit-flee-target-test PRIVATE game)
+add_game_data_test(hit-flee-target d2-hit-flee-target-test)
+
+add_executable(d2-smite-normal-damage-test tests/smite_normal_damage.cpp src/disc_stream.cpp)
+target_link_libraries(d2-smite-normal-damage-test PRIVATE game)
+add_game_data_test(smite-normal-damage d2-smite-normal-damage-test)
