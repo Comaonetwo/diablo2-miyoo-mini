@@ -23163,7 +23163,7 @@ index 8843530..b3b53b4 100644
  
  // Adds experience; every level reached (exp_next[level] = experience for
 diff --git a/components/rules/cube.hpp b/components/rules/cube.hpp
-index a1ccbba..b882061 100644
+index a1ccbba..78da926 100644
 --- a/components/rules/cube.hpp
 +++ b/components/rules/cube.hpp
 @@ -223,8 +223,7 @@ inline std::optional<CubeMatch> cube_match(const Tables& tables, const CubeRecip
@@ -23190,7 +23190,7 @@ index a1ccbba..b882061 100644
  inline CubeMade cube_make(const Tables& tables, const CubeRecipe& recipe, const CubeMatch& match, const std::vector<const d2d::d2s::Item*>& cube, int clvl,
                            bool expansion, int difficulty, Rng& game_seed, std::vector<bool>* found_uniques) {
      using namespace cube_out;
-@@ -308,7 +306,7 @@ inline CubeMade cube_make(const Tables& tables, const CubeRecipe& recipe, const
+@@ -308,17 +306,17 @@ inline CubeMade cube_make(const Tables& tables, const CubeRecipe& recipe, const
          int level = output.lvl;
          if (!level) level = (output.plvl ? clvl * output.plvl / 100 : 0) + (output.ilvl ? match.ilvl[slot] * output.ilvl / 100 : 0);
          level = std::clamp(level, 1, 99);
@@ -23199,7 +23199,10 @@ index a1ccbba..b882061 100644
          std::optional<d2d::d2s::Item> made;
          Rng own{ 0 };
          auto code_of = [&]() -> std::string {
-@@ -318,7 +316,7 @@ inline CubeMade cube_make(const Tables& tables, const CubeRecipe& recipe, const
+-            if (output.kind == kUseType) return match.base[slot];
++            if (output.kind == kUseType || (output.kind == kUseItem && !match.base[slot].empty())) return match.base[slot];
+             if (output.kind == kCode) return output.code;
+             if (output.kind == kType) return cube_type_item(tables, output.code, level, expansion, game_seed);
              return source ? source->code : std::string{};
          };
          if (!(output.flags & kMod) && output.kind == kUseItem) {
@@ -23208,7 +23211,7 @@ index a1ccbba..b882061 100644
          } else if (!(output.flags & kMod)) {
              if (output.kind != kUseType && output.kind != kCode && output.kind != kType) continue;
              const std::string code = code_of();
-@@ -329,15 +327,22 @@ inline CubeMade cube_make(const Tables& tables, const CubeRecipe& recipe, const
+@@ -329,15 +327,31 @@ inline CubeMade cube_make(const Tables& tables, const CubeRecipe& recipe, const
              Rng unit_seed{ game_seed.next() };
              own = Rng{ game_seed.next() };
              if (!quality) quality = stand_quality(tables, code, level, own);
@@ -23224,18 +23227,27 @@ index a1ccbba..b882061 100644
 -            auto item = *source;
 -            if (output.kind != kUseItem) if (const std::string code = code_of(); !code.empty()) item.code = code;
 +            auto item = *source;own=Rng{game_seed.next()};
-+            if(output.kind!=kUseItem)if(const std::string code=code_of();!code.empty()&&code!=item.code){
++            if(const std::string code=code_of();!code.empty()&&code!=item.code){
 +                item.code=code;const auto base=tables.item_base.find(code);
 +                if(base==tables.item_base.end())continue;
-+                item.defense=own.range(base->second.minac,base->second.maxac);
-+                if(item.ethereal)item.defense=item.defense*3/2;
-+                item.max_durability=item.ethereal?base->second.durability/2+1:base->second.durability;
-+                item.durability=max_durability(tables,item);
++                if(info_of(tables,item)&&info_of(tables,item)->kind==1){
++                    item.defense=own.range(base->second.minac,base->second.maxac);
++                    if(item.ethereal)item.defense=item.defense*3/2;
++                }else item.defense=0;
++                if(base->second.no_durability||base->second.durability<=0){
++                    item.max_durability=0;
++                    item.durability=0;
++                    item.flags&=~0x100u;
++                }else{
++                    item.max_durability=item.ethereal?base->second.durability/2+1:base->second.durability;
++                    item.durability=max_durability(tables,item);
++                    if(item.durability>0)item.flags&=~0x100u;
++                }
 +            }
              made = std::move(item);
          }
          if (!made) continue;
-@@ -346,18 +351,22 @@ inline CubeMade cube_make(const Tables& tables, const CubeRecipe& recipe, const
+@@ -346,18 +360,22 @@ inline CubeMade cube_make(const Tables& tables, const CubeRecipe& recipe, const
              if (output.flags & kRemove)
                  for (auto gem : item.socketed_items) { gem.location = d2d::d2s::item_location::kStored; out.items.push_back(std::move(gem)); }
              item.socketed_items.clear();
@@ -23245,8 +23257,9 @@ index a1ccbba..b882061 100644
 +        const ModItem target{&item,item_base==tables.item_base.end()?nullptr:&item_base->second,item_info?item_info->kind:0,false,false};
          for (const auto& [mod, chance] : output.mods) {
              if (mod.code.empty()) continue;
-             if (chance > 0 && chance < 100 && int(own(100)) > chance) continue;
+-            if (chance > 0 && chance < 100 && int(own(100)) > chance) continue;
 -            apply_mod(tables, mod, item.props, own);
++            if (chance > 0 && chance < 100 && int(own(100)) >= chance) continue;
 +            apply_mod(tables,mod,item.props,own,target.base?&target:nullptr);
          }
          const auto base = tables.item_base.find(item.code);
