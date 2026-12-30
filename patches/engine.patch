@@ -23494,7 +23494,7 @@ index 8bebca4..5c38dce 100644
  
  }  // namespace d2d::rules::monster_ids
 diff --git a/components/rules/monsters.hpp b/components/rules/monsters.hpp
-index bab9092..4351a64 100644
+index bab9092..66e8760 100644
 --- a/components/rules/monsters.hpp
 +++ b/components/rules/monsters.hpp
 @@ -264,6 +264,7 @@ bool room_spot(SpawnRoom& room, Fits&& fits, Near&& near_entrance, int& spot_x,
@@ -23649,7 +23649,7 @@ index bab9092..4351a64 100644
 +        if (input.in_melee && away(8, true)) return { MonAct::none };
 +        if (input.line_clear && input.dist <= 25) {
 +            if (!input.skill_state && input.skill[2] && roll() < aip[4]) return { MonAct::skill, 2 };
-+            if (input.skill[3] && roll() < aip[5]) return { MonAct::skill, 3 };
++            if (input.skill45[0] && roll() < aip[5]) return { MonAct::skill, 3 };
 +            if (roll() < aip[1]) return { MonAct::a1 };
 +        }
 +        return roll() < aip[0] ? walk : Think{ MonAct::idle, std::max(aip[3], 10) };
