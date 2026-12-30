@@ -599,3 +599,8 @@ add_game_data_test(antidote-thawing d2-antidote-thawing-test)
 add_executable(d2-hit-flee-target-test tests/hit_flee_target.cpp src/disc_stream.cpp)
 target_link_libraries(d2-hit-flee-target-test PRIVATE game)
 add_game_data_test(hit-flee-target d2-hit-flee-target-test)
+
+add_executable(d2-howl-level-and-align-test tests/howl_level_and_align.cpp src/disc_stream.cpp)
+target_include_directories(d2-howl-level-and-align-test PRIVATE src)
+target_link_libraries(d2-howl-level-and-align-test PRIVATE game dcc)
+add_game_data_test(howl-level-and-align d2-howl-level-and-align-test)

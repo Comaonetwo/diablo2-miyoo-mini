@@ -12842,7 +12842,7 @@ index 764be6a..018823f 100644
  };
  
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..c28a4c6 100644
+index ae9b2af..bfe3e6d 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -14994,15 +14994,34 @@ index ae9b2af..c28a4c6 100644
          if (missile_info.hit_func == 7) {
              const auto& type_info = game_data->monsters.types[std::size_t(monsters[monster_index].type)];
              if ((missile_info.hit_par2 == 1 && !type_info.undead) || (missile_info.hit_par2 == 2 && !type_info.demon)) return false;
-@@ -2587,7 +3257,7 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
+@@ -2571,14 +3241,14 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
+         // 18 (FUN_005ab0b0: Shout, Battle Orders, Battle Command) is for
+         // allies; 21 (FUN_005ab500, Battle Cry) puts its auratargetstate on
+         // the monster for auralen frames; 17 (FUN_005aafb0, Howl) sends one
+-        // below the caster's level + calc1 + the skill level running for
++        // below the caster's level + skill level + 1 (LoD 1.14d; calc1 is velocity) running for
+         // Param3 + Param4 x (level - 1) frames (FUN_004cc7c0); neither hurts.
+         // Howl's run (FUN_005ddd00): on a monster swaps_ai lets, alive,
+         // Terror's state (0x38, skill 77 level 1) for those frames with no
+         // AI toggle at its end (FUN_0056e900), special AI 11 (FUN_005b0e00)
+         // and a think next frame; Terror's think toggles back once it's
+         // gone.
+-        // ponytail: Howl's level sum (FUN_004efc20) read as calc1 + level.
++        // LoD 1.14d: mlvl < clvl + slvl + 1, hostile (align == 0) only.
+         if (missile_info.hit_func == 18) return false;
+         if (missile_info.hit_func == 21) {
+             if (monsters[monster_index].cry.skill != skill->id || now_ms >= monsters[monster_index].cry.until)
+@@ -2587,8 +3257,8 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
              return false;
          }
          if (missile_info.hit_func == 17) {
 -            const int clvl = int(character.stats.get(d2d::d2s::kLevel));
+-            if (auto& howled = monsters[monster_index]; howled.stats.level < clvl + calc(*skill, skill->calc[0], missile.level) + missile.level && howled.alive() && swaps_ai(*game_data, howled)) {
 +            const int clvl = casting_summon?casting_summon->level:int(character.stats.get(d2d::d2s::kLevel));
-             if (auto& howled = monsters[monster_index]; howled.stats.level < clvl + calc(*skill, skill->calc[0], missile.level) + missile.level && howled.alive() && swaps_ai(*game_data, howled)) {
++            if (auto& howled = monsters[monster_index]; howled.stats.level < clvl + missile.level + 1 && howled.align == 0 && howled.alive() && swaps_ai(*game_data, howled)) {
                  put_state(*game_data, howled, howled.curse, { kTerror, 1, now_ms + std::uint32_t(std::max(skill->par[2] + (missile.level - 1) * skill->par[3], 25)) * 40 }, now_ms);
                  ai_toggle(*game_data, howled, 11);
+                 howled.next_act = now_ms + 40;
 @@ -2628,36 +3298,73 @@ auto Fight::skill_missile_hits(Missile& missile, std::size_t monster_index, std:
              if (missile_info.hit_func == 47) return false;             // the boulder rolls on (FUN_005ac550 returns 1)
              return true;
