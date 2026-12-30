@@ -12842,7 +12842,7 @@ index 764be6a..018823f 100644
  };
  
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..c28a4c6 100644
+index ae9b2af..1269ffb 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -13074,7 +13074,7 @@ index ae9b2af..c28a4c6 100644
 +        for(const auto& item:character.items)if(weapon&&item.location==item_location::kEquipped&&(item.slot==4||item.slot==5)&& &item!=weapon&&!d2d::rules::broken(item)){
 +            const auto info=game_data->rules.item_info.find(item.code);if(info==game_data->rules.item_info.end()||info->second.kind!=2)continue;
 +            d2d::rules::StatSum other{};add(other,item.props);for(const auto& gem:item.socketed_items)add(other,socket_props(*game_data,item,gem));add(other,set_bonus_props(*game_data,character.items,item));
-+            for(const int id:{kMinDamage,kMaxDamage,kThrowMinDamage,kThrowMaxDamage,kNormalDamage,kMinDamagePercent,kMaxDamagePercent,kMaxDamagePerLevel,kMaxDamagePercentPerLevel,kToHit,kToHitPercent,kToHitPerLevel,kFireMinDamage,kFireMaxDamage,kLightningMinDamage,kLightningMaxDamage,kColdMinDamage,kColdMaxDamage,kColdLength,kPoisonMinDamage,kPoisonMaxDamage,kPoisonLength,kPoisonCount,kMagicMinDamage,kMagicMaxDamage,kCrushingBlow,kDeadlyStrike,kDeadlyStrikePerLevel,kOpenWounds,kKnockback,kLifeDrainMinDamage,kManaDrainMinDamage,kFasterAttackRate})sum[std::size_t(id)]-=other[std::size_t(id)];
++            for(const int id:{kMinDamage,kMaxDamage,kThrowMinDamage,kThrowMaxDamage,kNormalDamage,kMinDamagePercent,kMaxDamagePercent,kMaxDamagePerLevel,kMaxDamagePercentPerLevel,kToHit,kToHitPercent,kToHitPerLevel,kFireMinDamage,kFireMaxDamage,kLightningMinDamage,kLightningMaxDamage,kColdMinDamage,kColdMaxDamage,kColdLength,kPoisonMinDamage,kPoisonMaxDamage,kPoisonLength,kPoisonCount,kMagicMinDamage,kMagicMaxDamage,kCrushingBlow,kCrushingBlowPerLevel,kDeadlyStrike,kDeadlyStrikePerLevel,kOpenWounds,kOpenWoundsPerLevel,kKnockback,kLifeDrainMinDamage,kManaDrainMinDamage,kFasterAttackRate,StatId(112),StatId(113),kIgnoreTargetAc,kFractionalTargetAc,kPreventHeal,kFreezesTarget,kSlowTarget,kDemonDamagePercent,kUndeadDamagePercent,kDemonToHit,kUndeadToHit,StatId(243),StatId(244),StatId(245),StatId(246)})sum[std::size_t(id)]-=other[std::size_t(id)];
 +        }
          if (weapon) {                                        // its own enhanced damage (op 13), sockets included
              add(weapon_sum, weapon->props);
