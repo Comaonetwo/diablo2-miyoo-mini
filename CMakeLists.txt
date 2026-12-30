@@ -1022,3 +1022,15 @@ add_test(NAME active-states-reuse COMMAND d2-active-states-reuse-test)
 add_executable(d2-monster-door-reuse-test tests/monster_door_reuse.cpp src/disc_stream.cpp)
 target_link_libraries(d2-monster-door-reuse-test PRIVATE game)
 add_test(NAME monster-door-scratch-reuse COMMAND d2-monster-door-reuse-test)
+
+add_executable(d2-next-hit-delay-test tests/next_hit_delay.cpp src/disc_stream.cpp)
+target_link_libraries(d2-next-hit-delay-test PRIVATE game)
+add_game_data_test(next-hit-delay d2-next-hit-delay-test)
+
+add_executable(d2-lod-endgame2-test tests/lod_endgame2.cpp src/disc_stream.cpp)
+target_link_libraries(d2-lod-endgame2-test PRIVATE game dc6 mpq)
+add_game_data_test(lod-endgame2 d2-lod-endgame2-test)
+
+add_executable(d2-campaign-7class-3diff-test tests/campaign_7class_3diff_integrity.cpp src/disc_stream.cpp)
+target_link_libraries(d2-campaign-7class-3diff-test PRIVATE game)
+add_game_data_test(campaign-7class-3diff-integrity d2-campaign-7class-3diff-test)
