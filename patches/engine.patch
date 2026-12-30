@@ -19199,10 +19199,10 @@ index f99e183..b52aa48 100644
                      "paladin_cantcarry_1", "barbarian_cantcarry_1", "druid_cantcarry_1", "assassin_cant_carry" };
 diff --git a/components/game/merc_inventory.hpp b/components/game/merc_inventory.hpp
 new file mode 100644
-index 0000000..542e07b
+index 0000000..1717e06
 --- /dev/null
 +++ b/components/game/merc_inventory.hpp
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,82 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +#pragma once
 +#include "item_text.hpp"
@@ -19210,6 +19210,7 @@ index 0000000..542e07b
 +namespace d2d::game {
 +enum class MercItemResult { Ok, NoMerc, Dead, TooFar, Slot, Type, Identify, Level, Strength, Dexterity };
 +inline int merc_act(const GameData& data, const d2d::d2s::Header& header) {
++    if(!header.merc_seed)return 0; // seed 0 = no mercenary hired (stale merc_type is not a hireling)
 +    for(const auto& h:data.rules.hirelings)if(h.version==100&&h.id==header.merc_type)return h.act;
 +    return 0;
 +}
@@ -19271,6 +19272,7 @@ index 0000000..542e07b
 +}
 +inline const char* merc_item_message(int code){
 +    switch(MercItemResult(code)){
++    case MercItemResult::Ok:return ""; // success: caller shows the default hint
 +    case MercItemResult::NoMerc:return "No mercenary hired";
 +    case MercItemResult::Dead:return "Resurrect your mercenary first";
 +    case MercItemResult::TooFar:return "Mercenary is too far away";
@@ -19279,7 +19281,7 @@ index 0000000..542e07b
 +    case MercItemResult::Level:return "Mercenary level is too low";
 +    case MercItemResult::Strength:return "Not enough strength";
 +    case MercItemResult::Dexterity:return "Not enough dexterity";
-+    default:return "";
++    default:return "Cannot equip that item"; // out-of-range code: never a null/empty error
 +    }
 +}
 +}
@@ -23748,10 +23750,27 @@ index 4bfbc55..ab2e6d1 100644
  inline constexpr int kSparklyChest = 397;     // rolls its own table (open_container)
  inline constexpr int kSubclassWaypoint = 0x40;   // objects.txt SubClass bit: a waypoint
 diff --git a/components/rules/quests.hpp b/components/rules/quests.hpp
-index dffab18..71f71d7 100644
+index dffab18..7d0b91f 100644
 --- a/components/rules/quests.hpp
 +++ b/components/rules/quests.hpp
-@@ -1678,8 +1678,13 @@ struct ToolsQuest {
+@@ -256,7 +256,7 @@ struct BurialQuest {
+     // (FUN_00590c40, bits 13 and 1) — the class's act1_complete_burial
+     // (event 0x22). `near`: the player's room is the killer's or next to it.
+     bool killed(QuestBits& quest_bits, bool nearby) {
+-        if (!open) return false;
++        if (!open || state >= 4) return false;   // Blood Raven dies once: a repeat must not reset the state or the timer
+         state = 4;
+         const bool first = !quest::bit(quest_bits, kQuest, 0) && !quest::bit(quest_bits, kQuest, 1);
+         if (first && nearby) { quest::set(quest_bits, kQuest, 13); quest::set(quest_bits, kQuest, 1); }
+@@ -380,6 +380,7 @@ struct AndyQuest {
+     // level (FUN_00596260: the lists).
+     // ponytail: a merc's kill counts as the player's.
+     bool killed(QuestBits& quest_bits, bool in_lair) {
++        if (state >= 4) return false;   // Andariel dies once: a repeat must not reset the state, timer or town flags
+         const bool first = !quest::bit(quest_bits, kQuest, 0) && !quest::bit(quest_bits, kQuest, 1);
+         if (first) { quest::set(quest_bits, kQuest, 13); quest::set(quest_bits, kQuest, 1); }
+         if (in_lair && !quest::bit(quest_bits, kQuest, 0) && !quest::bit(quest_bits, kQuest, 15)) cain = akara = kashya = true;
+@@ -1678,8 +1679,13 @@ struct ToolsQuest {
      void join(const QuestBits& quest_bits, bool holding = false) {
          carried_in = holding;
          if (quest::bit(quest_bits, kQuest, 0) || quest::bit(quest_bits, kQuest, 15)) { active = false; return; }
@@ -23767,7 +23786,7 @@ index dffab18..71f71d7 100644
      }
      // The chain reached it (+0xf0, FUN_00591e40): open (Charsi's "!").
      // True: it passes on to the next (+0x10 = 6).
-@@ -1809,7 +1814,7 @@ inline void chain(int quest, DenQuest& den, BurialQuest& burial, CainQuest& cain
+@@ -1809,7 +1815,7 @@ inline void chain(int quest, DenQuest& den, BurialQuest& burial, CainQuest& cain
  // The Den's states 3 / 4 add the count ("Monsters remaining: " N, 3739 for
  // one or none).
  // ponytail: single player (DAT_007a0610 0: 3729, never 3730).
@@ -23776,7 +23795,7 @@ index dffab18..71f71d7 100644
      { 3714, 76, 4, 3735, 64, 3736, 64, 3737, 64, 3738, 64, 3740, 64, 3725, 3725, 3725, 3725, 3725, 3725, 3725, 3725,
        3740, 64, 3728, 3725, 3727, 3725, 3726, 64 },
      { 3715, 92, 2, 3741, 81, 3742, 81, 3743, 81, 3725, 3725, 3725, 3725, 3725, 3725, 3725, 3725, 3725, 3725, 3725, 3725,
-@@ -1835,6 +1840,26 @@ inline constexpr std::array<std::array<std::uint16_t, 29>, 12> kQuestLogRecords
+@@ -1835,6 +1841,26 @@ inline constexpr std::array<std::array<std::uint16_t, 29>, 12> kQuestLogRecords
        959, 3725, 3728, 3725, 3727, 3725, 3726, 3725 },
      { 928, 442, 4, 960, 430, 962, 431, 11030, 431, 964, 431, 965, 302, 966, 442, 961, 396, 3729, 3725, 3730, 3725,
        965, 3725, 3728, 3725, 3727, 3725, 3726, 442 },
@@ -23803,7 +23822,7 @@ index dffab18..71f71d7 100644
  } };
  // `state` is what the picker keeps as the quest's last shown state
  // (0x7bf380, -1 left as it was); `marks` when a change of it is news (+0x263:
-@@ -1845,9 +1870,43 @@ struct QuestState {
+@@ -1845,9 +1871,43 @@ struct QuestState {
      QuestGameFlags game{};                 // the game's quest flags (the view's game_quests)
      int den_left = 0;                      // DAT_007bf2a4
  };
@@ -23849,7 +23868,7 @@ index dffab18..71f71d7 100644
      auto flag = [&](int bit) { return d2d::rules::quest::bit(quest_bits, quest, bit); };
      auto game = [&](int bit) { return (quest_state.game[std::size_t(quest)] >> bit & 1) != 0; };
      auto entry = [&](int string, int speech, int shown, int state, bool marks) {
-@@ -1868,7 +1927,7 @@ inline QuestText quest_text(const d2d::rules::QuestBits& quest_bits, int quest,
+@@ -1868,7 +1928,7 @@ inline QuestText quest_text(const d2d::rules::QuestBits& quest_bits, int quest,
          log_state = rec[2] + 1;
          return entry(rec[std::size_t(2 * log_state + 1)], rec[std::size_t(2 * log_state + 2)], 3, log_state, true);
      }
@@ -23858,7 +23877,7 @@ index dffab18..71f71d7 100644
      if (log_state == 0)
          return (game(13) || game(15)) && !b13 && !bit1 ? entry(3729, 3725, 3, -1, false) : QuestText{};
      if (log_state > 13) return {};
-@@ -1881,6 +1940,26 @@ inline QuestText quest_text(const d2d::rules::QuestBits& quest_bits, int quest,
+@@ -1881,6 +1941,26 @@ inline QuestText quest_text(const d2d::rules::QuestBits& quest_bits, int quest,
      if ((!b13 && !bit1 && game(13)) || flag(14) || line == 3727) line = 3729;
      return entry(line, rec[std::size_t(2 * log_state + 2)], log_state == 13 ? (flag(12) ? 1 : 0) : 3, log_state, true);
  }
@@ -23885,7 +23904,7 @@ index dffab18..71f71d7 100644
  // The quest log's acts (FUN_004a2220): an act's tab is there once the act
  // before it is over (quests 7, 15, 23, 26 done; the fifth only in the
  // expansion); a tab asked for that isn't falls back to the last that is.
-@@ -1914,12 +1993,38 @@ struct QuestLogPick { int slot = -1, shown = 2; bool fresh = false; };
+@@ -1914,12 +1994,38 @@ struct QuestLogPick { int slot = -1, shown = 2; bool fresh = false; };
  // The quest a message is about, for the Talk submenu's label: its name's
  // string id (0x722678), 0 none.
  [[nodiscard]] inline int quest_name(int message) {
