@@ -1034,3 +1034,7 @@ add_game_data_test(lod-endgame2 d2-lod-endgame2-test)
 add_executable(d2-campaign-7class-3diff-test tests/campaign_7class_3diff_integrity.cpp src/disc_stream.cpp)
 target_link_libraries(d2-campaign-7class-3diff-test PRIVATE game)
 add_game_data_test(campaign-7class-3diff-integrity d2-campaign-7class-3diff-test)
+
+add_executable(d2-quest-reward-panel-test tests/quest_reward_panel_refresh.cpp src/disc_stream.cpp)
+target_link_libraries(d2-quest-reward-panel-test PRIVATE game)
+add_game_data_test(quest-reward-panel-refresh d2-quest-reward-panel-test)
