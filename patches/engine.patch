@@ -13407,7 +13407,7 @@ index 764be6a..018823f 100644
  };
  
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..bd6d013 100644
+index ae9b2af..42b077e 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -17309,7 +17309,7 @@ index ae9b2af..bd6d013 100644
          if (pet.mirror) { shadow_cast(pet, now_ms, crowd); return; }
          auto& monster = pet.monster;
          const auto* skill = game_data->skills.get(pet.cast);
-@@ -3932,26 +5251,21 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
+@@ -3932,27 +5251,22 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
              const float dx = foe.unit.x - monster.unit.x, dy = foe.unit.y - monster.unit.y, distance = std::max(std::hypot(dx, dy), 0.01f);
              x.velocity_x = dx / distance * missile_speed(*missile_info, pet.ranged_level); x.velocity_y = dy / distance * missile_speed(*missile_info, pet.ranged_level);
              x.dir = direction32(dx, dy); x.to = { foe.unit.x, foe.unit.y };
@@ -17328,7 +17328,7 @@ index ae9b2af..bd6d013 100644
 -                        break;
 -                    }
 +        if(skill->srvdofunc==ServerDoFunction::kCorpseExplosion){
-+            if(!alive&&!monsters[std::size_t(target)].corpse_used)corpse_blast(*skill,pet.shot_level,std::size_t(target),now_ms);
++            if(consumable_corpse(*game_data,monsters[std::size_t(target)]))corpse_blast(*skill,pet.shot_level,std::size_t(target),now_ms);
              return;
          }
          if (const auto* pet_skill = game_data->skills.get(pet.skill); pet_skill && pet_skill->srvdofunc == ServerDoFunction::kVine) {
@@ -17336,14 +17336,19 @@ index ae9b2af..bd6d013 100644
              if (pet_skill->etype == 3 && alive) {                      // Poison Creeper
 -                const auto damage = d2d::rules::missile_damage(game_data->skills, *pet_skill, calc_env(), monster.stats.level);
 -                land(std::size_t(target), d2d::rules::missile_blow(damage, target_of(std::size_t(target)), pierce(), rng), false, now_ms);
+-            } else if (!alive && !monsters[std::size_t(target)].corpse_used) {   // Carrion Vine / Solar Creeper
 +                const auto damage = d2d::rules::missile_damage(game_data->skills, *pet_skill, owner_env, monster.stats.level);
 +                land(std::size_t(target), d2d::rules::missile_blow(damage, target_of(std::size_t(target)), {}, rng), false, now_ms);
-             } else if (!alive && !monsters[std::size_t(target)].corpse_used) {   // Carrion Vine / Solar Creeper
++            } else if (consumable_corpse(*game_data, monsters[std::size_t(target)])) {   // Carrion Vine / Solar Creeper
                  monsters[std::size_t(target)].corpse_used = true;
                  const bool life = pet_skill->name == "Cycle of Life";
-@@ -3962,12 +5276,12 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
+                 auto& value = character.stats.values[life ? kLife : kMana];
+@@ -3960,14 +5274,14 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
+             }
+             return;
          }
-         if (!alive) { monsters[std::size_t(target)].corpse_used = true; return; }   // Fenris eats the corpse
+-        if (!alive) { monsters[std::size_t(target)].corpse_used = true; return; }   // Fenris eats the corpse
++        if (!alive) { if (consumable_corpse(*game_data, monsters[std::size_t(target)])) monsters[std::size_t(target)].corpse_used = true; return; }   // Fenris eats the corpse
          if (std::hypot(monsters[std::size_t(target)].unit.x - monster.unit.x, monsters[std::size_t(target)].unit.y - monster.unit.y) <= kMeleeReach + 0.3f)
 -            land(std::size_t(target), d2d::rules::player_blow(d2d::rules::simple_fighter(monster.stats.a1_min, monster.stats.a1_max, monster.stats.to_hit),
 -                                                              target_of(std::size_t(target)), monster.stats.level, rng), false, now_ms);
@@ -17903,7 +17908,7 @@ index ae9b2af..bd6d013 100644
 +                for(auto& pet:pets)if(pet_receiver(pet)){auto& m=pet.monster;const int before=m.hit_points;m.hit_points=std::min(m.stats.hit_points,m.hit_points+(heal>>8));healed|=m.hit_points>before;}
 +            }if(cost>0){prayer_no_mana_regen=healed;if(healed)character.stats.values[d2d::d2s::kMana]-=cost;}continue;
 +        }
-+        if(skill->srvdofunc==ServerDoFunction::kRedemption){for(auto& monster:monsters)if(!monster.alive()&&!monster.corpse_used&&monster.mode=="DD"&&aura_reaches(source,monster.unit.x,monster.unit.y)){
++        if(skill->srvdofunc==ServerDoFunction::kRedemption){for(auto& monster:monsters)if(consumable_corpse(*game_data,monster)&&aura_reaches(source,monster.unit.x,monster.unit.y)){
 +            if(int(rng(100))<d2d::rules::eval_calc(game_data->skills,skill->calc[0],env,skill->id,source.level)){monster.corpse_used=true;const std::int64_t gain=std::int64_t(d2d::rules::eval_calc(game_data->skills,skill->calc[1],env,skill->id,source.level))<<8;if(source.merc)merc->hit_points=std::min(merc_max_life(),merc->hit_points+int(gain>>8));else for(int stat:{d2d::d2s::kLife,d2d::d2s::kMana})character.stats.values[std::size_t(stat)]=std::min(character.stats.values[std::size_t(stat+1)],character.stats.values[std::size_t(stat)]+gain);}}continue;}
 +        if((skill->srvdofunc!=ServerDoFunction::kEnemyAura&&skill->srvdofunc!=ServerDoFunction::kHolyFreeze)||skill->etype<0||skill->etype>4)continue;
 +        const d2d::rules::MissileDamage damage{.etype=skill->etype,.elo=d2d::rules::elem_damage(game_data->skills,*skill,env,source.level,false,0,true),.ehi=d2d::rules::elem_damage(game_data->skills,*skill,env,source.level,true,0,true),.elen=d2d::rules::elem_length(game_data->skills,*skill,env,source.level)};
@@ -23909,7 +23914,7 @@ index 24fe663..e4da48a 100644
  
  }  // namespace d2d::mpq
 diff --git a/components/rules/combat.hpp b/components/rules/combat.hpp
-index 8843530..ae55247 100644
+index 8843530..b5074f2 100644
 --- a/components/rules/combat.hpp
 +++ b/components/rules/combat.hpp
 @@ -29,38 +29,57 @@ inline int hit_chance(int attack_rating, int def, int alvl, int dlvl) {
@@ -24161,7 +24166,7 @@ index 8843530..ae55247 100644
  // Ticks an attack animation of `frames` frames at AnimData `rate` takes with
  // `ias` and weapon speed `wsm` (1.10): EIAS = effective IAS - WSM, clamped
  // to -85..75; ticks = ceil(256 x frames / (rate x (100 + EIAS) / 100)).
-@@ -186,11 +300,14 @@ inline int speed_frames(int base_frames, int speed_stat) {
+@@ -186,11 +300,18 @@ inline int speed_frames(int base_frames, int speed_stat) {
  }
  
  // Open wounds: bleeding per second for a character level (1.10's table in
@@ -24170,16 +24175,20 @@ index 8843530..ae55247 100644
 +// 256ths a tick, times 25 ticks), for 8 seconds. Halved against special
 +// targets (champions, uniques, superuniques, bosses) and halved for ranged
 +// attacks (1/4 for ranged vs special).
-+inline int open_wounds_per_sec(int clvl, bool boss = false, bool ranged = false) {
++// LoD 1.14d Open Wounds life drain per second (The Amazon Basin):
++// - Normal/minion monster: 1x (melee or ranged)
++// - Special unit (boss/unique/superunique/champion): 1/2x (melee or ranged)
++// - Player target (PvP): 1/4x melee, 1/8x ranged
++inline int open_wounds_per_sec(int clvl, bool boss = false, bool ranged = false, bool player_like = false) {
      const int value = clvl < 15 ? 9 * clvl + 31 : clvl < 31 ? 18 * clvl - 104 : clvl < 46 ? 27 * clvl - 374
                  : clvl < 61 ? 36 * clvl - 779 : 45 * clvl - 1319;
 -    return std::max(value, 0) * 25 / 256;
-+    const int divisor = 256 * (boss ? 2 : 1) * (ranged ? 2 : 1);
++    const int divisor = 256 * (player_like ? (ranged ? 8 : 4) : (boss ? 2 : 1));
 +    return std::max(value, 0) * 25 / divisor;
  }
  
  // A monster being struck: its life now and max, defense, level, block
-@@ -200,18 +317,59 @@ struct Target {
+@@ -200,18 +321,59 @@ struct Target {
      int hit_points = 1, max_hp = 1, armor_class = 0, level = 1, block = 0;
      std::array<int, 6> res{};
      int drain = 100;
@@ -24241,7 +24250,7 @@ index 8843530..ae55247 100644
  // What a skill's missile carries (FUN_0064b860, the missile's Skill set):
  // the skill's physical and elemental damage (with synergies and the
  // element's mastery) in 256ths, the element (Skill::etype order: fire,
-@@ -219,6 +377,13 @@ inline int resisted(int dmg, int res) { return res >= 100 ? 0 : dmg * (100 - res
+@@ -219,6 +381,13 @@ inline int resisted(int dmg, int res) { return res >= 100 ? 0 : dmg * (100 - res
  // weapon's share (SrcDam as written, 128ths; 0 for spells).
  struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi = 0, elen = 0, srcdam = 0; };
  
@@ -24255,7 +24264,7 @@ index 8843530..ae55247 100644
  // A skill's missile striking `t` (on top of `b`, the weapon's share when
  // it has one): the physical and the element, each rolled between its min
  // and max and less the monster's resistance; the element's resistance
-@@ -229,7 +394,7 @@ struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi =
+@@ -229,7 +398,7 @@ struct MissileDamage { int phys_lo = 0, phys_hi = 0, etype = -1, elo = 0, ehi =
  // ponytail: pierce against immunity is the published rule; its code in
  // game.exe isn't traced.
  inline Blow missile_blow(const MissileDamage& damage, const Target& target, const std::array<int, 4>& pierce, Rng& rng,
@@ -24264,7 +24273,7 @@ index 8843530..ae55247 100644
      if (damage.phys_hi > 0) {
          const int physical = rng.range(damage.phys_lo, damage.phys_hi) >> 8;
          blow.phys += physical;
-@@ -246,9 +411,17 @@ inline Blow missile_blow(const MissileDamage& damage, const Target& target, cons
+@@ -246,9 +415,17 @@ inline Blow missile_blow(const MissileDamage& damage, const Target& target, cons
          blow.poison_ticks = std::max(blow.poison_ticks, std::max(damage.elen, 1));
          return blow;
      }
@@ -24284,7 +24293,7 @@ index 8843530..ae55247 100644
      return blow;
  }
  
-@@ -269,22 +442,40 @@ struct Swing {
+@@ -269,22 +446,40 @@ struct Swing {
      int fire_pct = 0, cold_pct = 0, ltng_pct = 0, cold_len = 0;
      // Smite (FUN_005ce9f0): the shield's damage, sure to hit, and the record
      // marked built (flags 2), so FUN_0057dbf0 skips FUN_0057b7d0: no crit,
@@ -24338,7 +24347,7 @@ index 8843530..ae55247 100644
      std::int64_t low, high;                                  // 256ths
      if (swing.smite) {
          const std::int64_t smite_pct = std::max<std::int64_t>(fighter.smite_pct + swing.ed_pct, -90);
-@@ -299,8 +490,72 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -299,8 +494,72 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
          low = fighter.phys_lo + fighter.phys_lo * physical_pct / 100;
          high = fighter.phys_hi + fighter.phys_hi * physical_pct / 100;
      }
@@ -24412,7 +24421,7 @@ index 8843530..ae55247 100644
      // The mastery crit, critical strike and deadly strike are separate
      // rolls in that order; any one doubles (FUN_0057b7d0). Not kicks.
      const auto roll = [&](int chance) { return chance > 0 && rng(100) < chance; };
-@@ -316,41 +571,64 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -316,41 +575,64 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
      // it a tick (record [10], 256ths).
      const std::int64_t conv = swing.conv_type >= 0 && swing.conv_type < 5 ? damage * std::clamp(swing.conv_pct, 0, 100) / 100 : 0;
      damage -= conv;
@@ -24493,7 +24502,7 @@ index 8843530..ae55247 100644
      blow.damage = phys + elem + crushing_blow;
      return blow;
  }
-@@ -363,9 +641,10 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
+@@ -363,9 +645,10 @@ inline Blow player_blow(const Fighter& fighter, const Target& target, int clvl,
  // and mode not 2: walking keeps it whole), Weapon Block standing (two claws:
  // weapon class HT2), then evade
  // while moving, else dodge a swing / avoid a missile; then physical damage
@@ -24507,7 +24516,7 @@ index 8843530..ae55247 100644
  // FUN_0057b7d0), see chill_length. Poison (stats 57/58 = El min/max x 10,
  // 59 = Dur x 2, FUN_005a502b) is life per tick in 256ths less poison
  // resist, for its ticks less poison length reduction (the resist table at
-@@ -381,53 +660,95 @@ inline int chill_length(const Fighter& defender, int len) {
+@@ -381,53 +664,95 @@ inline int chill_length(const Fighter& defender, int len) {
  }
  // `physical` / `elemental` (fire, lightning, cold): the parts of `damage`
  // Bone Armor (22) and Cyclone Armor (25) absorb.
@@ -24636,7 +24645,7 @@ index 8843530..ae55247 100644
  }
  
  // Adds experience; every level reached (exp_next[level] = experience for
-@@ -437,6 +758,10 @@ inline std::int64_t kill_exp(int exp, int clvl, int mlvl) {
+@@ -437,6 +762,10 @@ inline std::int64_t kill_exp(int exp, int clvl, int mlvl) {
  inline int gain_exp(d2d::d2s::Stats& stats, std::int64_t exp, const std::vector<std::int64_t>& exp_next, const ClassGains& gains) {
      using namespace d2d::d2s;
      stats.values[kExp] += exp;
@@ -24647,7 +24656,7 @@ index 8843530..ae55247 100644
      int gained = 0;
      for (;;) {
          const auto lvl = stats.get(kLevel);
-@@ -450,19 +775,32 @@ inline int gain_exp(d2d::d2s::Stats& stats, std::int64_t exp, const std::vector<
+@@ -450,19 +779,32 @@ inline int gain_exp(d2d::d2s::Stats& stats, std::int64_t exp, const std::vector<
                                      std::tuple{ kStamina, kMaxStamina, gains.stamina_per_level },
                                      std::tuple{ kMana, kMaxMana, gains.mana_per_level } }) {
              stats.values[std::size_t(max)] += std::int64_t(per_level) * 64;

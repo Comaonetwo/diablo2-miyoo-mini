@@ -38,10 +38,12 @@ int main() try {
         CHECK(open_wounds_per_sec(clvl) == values[0]);
         CHECK(open_wounds_per_sec(clvl, false, false) == values[0]);
         CHECK(open_wounds_per_sec(clvl, true, false) == values[1]);
-        CHECK(open_wounds_per_sec(clvl, false, true) == values[2]);
-        CHECK(open_wounds_per_sec(clvl, true, true) == values[3]);
+        CHECK(open_wounds_per_sec(clvl, false, true) == values[0]);
+        CHECK(open_wounds_per_sec(clvl, true, true) == values[1]);
+        CHECK(open_wounds_per_sec(clvl, false, false, true) == values[2]);
         // Boss and ranged halving are symmetric: same divisor either way.
-        CHECK(open_wounds_per_sec(clvl, true, false) == open_wounds_per_sec(clvl, false, true));
+        CHECK(open_wounds_per_sec(clvl, false, false) == open_wounds_per_sec(clvl, false, true));
+        CHECK(open_wounds_per_sec(clvl, true, false) == open_wounds_per_sec(clvl, true, true));
     }
     std::puts("PASS: open_wounds_per_sec matches 5-segment curve at all breakpoints (1, 15, 16, 30, 31, 45, 46, 60, 61, 99)");
 
