@@ -12842,7 +12842,7 @@ index 764be6a..018823f 100644
  };
  
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..c28a4c6 100644
+index ae9b2af..525621d 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -14572,7 +14572,7 @@ index ae9b2af..c28a4c6 100644
              return;
          }
          if (merc->mode == "GH") { if (now_ms < merc->mode_until) return; set("NU"); merc->next_act = now_ms; }
-+        if(merc->mode!="NU"&&merc->mode!="WL"&&merc->mode!="RN")merc->mode_until=unit.mode_ms+game_data->npc_timing(*merc_npc,merc->mode).length_ms()*100/std::max(merc_animation_rate(),1);
++        if(merc->mode!="NU"&&merc->mode!="WL"&&merc->mode!="RN")merc->mode_until=unit.mode_ms+(merc_seq?std::uint32_t(merc_seq->size())*game_data->npc_timing(*merc_npc,merc->mode).ms_per_frame():game_data->npc_timing(*merc_npc,merc->mode).length_ms())*100/std::max(merc_animation_rate(),1);
          const bool archer = merc_npc && merc_npc->id == "roguehire";
          const float reach = archer ? 6.f : kMeleeReach;
          if (merc_seq && merc->mode != "NU" && merc->mode != "WL" && merc->mode != "RN") {   // an SQ skill: a hit at each event-1 frame
@@ -14648,7 +14648,15 @@ index ae9b2af..c28a4c6 100644
              }
              auto move = [&](int kind, int x, int y) {
                  if (kind == 2) {                                      // FUN_005ded00: a run at the foe
-@@ -1961,6 +2574,7 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
+@@ -1954,13 +2567,14 @@ auto Fight::merc_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd, b
+                             }
+                 const std::string_view played = merc_seq ? std::string_view(merc_seq->front().mode) : mode;
+                 set(game_data->npc_timing(*merc_npc, played).directions ? played : std::string_view("A1"));
+-                if (merc_seq) merc->mode_until = now_ms + std::uint32_t(merc_seq->size()) * game_data->npc_timing(*merc_npc, merc->mode).ms_per_frame();
++                if (merc_seq) merc->mode_until = now_ms + std::uint32_t(merc_seq->size()) * game_data->npc_timing(*merc_npc, merc->mode).ms_per_frame() * 100 / std::max(merc_animation_rate(), 1);
+                 merc->struck = false;
+             }
+         }
      }
  
  auto Fight::player_modes(bool held, std::uint32_t now_ms, float elapsed) -> bool {
