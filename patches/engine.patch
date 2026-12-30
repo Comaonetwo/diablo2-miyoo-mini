@@ -3762,7 +3762,7 @@ index 0000000..0e84338
 +}
 +}
 diff --git a/apps/d2d/panels.cpp b/apps/d2d/panels.cpp
-index 85ab654..a5ba316 100644
+index 85ab654..0875a06 100644
 --- a/apps/d2d/panels.cpp
 +++ b/apps/d2d/panels.cpp
 @@ -1,6 +1,10 @@
@@ -3967,7 +3967,17 @@ index 85ab654..a5ba316 100644
      at_bottom(scene.globe_glass, 0, 28, height - 5);
      at_bottom(scene.globe_glass, 1, width - 0x6e, height - 9);
      auto str = [&](int id) {
-@@ -343,15 +397,16 @@ void draw_hud(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const
+@@ -277,7 +331,8 @@ void draw_hud(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const
+         pixel[0] = red; pixel[1] = green; pixel[2] = blue;
+     };
+     constexpr std::array<std::uint8_t, 3> kWhite{ 255, 255, 255 }, kBlue{ 105, 105, 255 };
+-    std::vector<std::pair<std::array<int, 2>, TextLine>> hovers;   // centre x, bottom: drawn over the bars
++    static std::vector<std::pair<std::array<int, 2>, TextLine>> hovers;   // centre x, bottom: drawn over the bars
++    hovers.clear();
+     auto over = [&](int left, int top, int right, int bottom) { return mouse_x >= left && mouse_x <= right && mouse_y >= top && mouse_y <= bottom; };
+     // Experience: the level's share of 119 px.
+     const auto lvl = stats.get(kLevel), exp_now = stats.values[kExp];
+@@ -343,15 +398,16 @@ void draw_hud(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const
      // The globes' text (FUN_00498120): plain, centred, in the frame's font.
      // ponytail: taken as font16, as for the level buttons.
      auto globe_text = [&](int centre, const std::string& text) {
@@ -3988,7 +3998,7 @@ index 85ab654..a5ba316 100644
          globe_text(width - 0x50, game::d2_format(str(0x1046), { stats.values[kMana] >> 8, stats.values[kMaxMana] >> 8 }));
  }
  
-@@ -385,6 +440,7 @@ bool over_skills_button(int x, int mouse_x, int mouse_y) {
+@@ -385,6 +441,7 @@ bool over_skills_button(int x, int mouse_x, int mouse_y) {
  }
  
  void draw_level_buttons(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const LevelButtons& buttons, int mouse_x, int mouse_y) {
@@ -3996,7 +4006,7 @@ index 85ab654..a5ba316 100644
      const auto& pal = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
      const int height = int(kScreenHeight);
      auto at_bottom = [&](const d2d::dc6::Sprite& spr, int frame, int x, int bottom) {
-@@ -399,8 +455,10 @@ void draw_level_buttons(std::vector<std::uint8_t>& framebuffer, const Scene& sce
+@@ -399,8 +456,10 @@ void draw_level_buttons(std::vector<std::uint8_t>& framebuffer, const Scene& sce
          if (const auto found = lookup_string(scene, std::uint16_t(label_id))) {
              const auto label = u16_to_latin1(*found);
              const int socket_w = int(scene.level_socket.frame(0, 0).width);
@@ -4009,7 +4019,7 @@ index 85ab654..a5ba316 100644
          }
          at_bottom(scene.level_socket, 0, x, height - 0x69);
          at_bottom(scene.level_button, pressed ? 1 : 0, x + 3, height - 0x6d);
-@@ -430,6 +488,7 @@ bool transmute_at(const Scene& scene, int mouse_x, int mouse_y) {
+@@ -430,6 +489,7 @@ bool transmute_at(const Scene& scene, int mouse_x, int mouse_y) {
  void draw_storage(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const std::vector<d2d::d2s::Item>& items,
                    const d2d::dc6::Sprite& art, const Scene::InvLayout& layout, int panel,
                    int mouse_x, int mouse_y, const d2d::rules::Wearer* wearer, bool transmute_down) {
@@ -4017,7 +4027,7 @@ index 85ab654..a5ba316 100644
      const auto& pal = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
      if (art.frames_per_direction() >= 4) {
          const auto& frame = art.frame(0, 0);
-@@ -481,6 +540,7 @@ void shade(std::vector<std::uint8_t>& framebuffer, const std::array<int, 4>& box
+@@ -481,6 +541,7 @@ void shade(std::vector<std::uint8_t>& framebuffer, const std::array<int, 4>& box
  void draw_trade(std::vector<std::uint8_t>& framebuffer, const Scene& scene, int state, const std::string& with, const std::string& our_name,
                  const std::vector<d2d::d2s::Item>& theirs, const std::vector<d2d::d2s::Item>& ours, std::uint32_t their_gold,
                  std::uint32_t our_gold, const std::string* typing, int mouse_x, int mouse_y, const d2d::rules::Wearer* wearer) {
@@ -4025,7 +4035,7 @@ index 85ab654..a5ba316 100644
      const auto& pal = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
      auto centred = [&](const std::array<int, 4>& box, const std::string& text) {
          scene.font.draw(framebuffer, kScreenWidth, kScreenHeight, pal, (box[0] + box[2]) / 2 - scene.font.measure(text) / 2,
-@@ -560,6 +620,14 @@ void draw_belt(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const
+@@ -560,6 +621,14 @@ void draw_belt(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const
          }
          if (mouse_x >= box[0] && mouse_x <= box[1] && mouse_y >= box[2] && mouse_y <= box[3]) { hover = &item; hover_box = box; }
      }
@@ -4040,7 +4050,7 @@ index 85ab654..a5ba316 100644
      if (hover) draw_hover_text(framebuffer, scene, item_lines(scene, *hover, wearer ? wearer->lvl : 1, wearer), hover_box[0], hover_box[1] + 1, hover_box[3] + 1, hover_box[2]);
  }
  
-@@ -592,6 +660,7 @@ void load_automap(Automap& automap, const std::filesystem::path& dir, const std:
+@@ -592,6 +661,7 @@ void load_automap(Automap& automap, const std::filesystem::path& dir, const std:
      const auto file = d2d::d2s::automap_file(dir, name, map_seed);
      if (file.empty()) return;
      const auto loaded = d2d::d2s::read_automap(file, layer, game::object_seed(map_seed).low);
@@ -4048,7 +4058,7 @@ index 85ab654..a5ba316 100644
      for (std::size_t list = 0; list < loaded.lists.size(); ++list)
          for (const auto& cell : loaded.lists[list]) automap.add({ cell.cel, cell.x, cell.y, int(list), true });
  }
-@@ -599,6 +668,7 @@ void load_automap(Automap& automap, const std::filesystem::path& dir, const std:
+@@ -599,6 +669,7 @@ void load_automap(Automap& automap, const std::filesystem::path& dir, const std:
  void save_automap(Automap& automap, const std::filesystem::path& dir, const std::string& name, std::uint32_t map_seed, int layer) {
      if (dir.empty() || name.empty()) return;
      d2d::d2s::AutomapLayer fresh;
@@ -4056,7 +4066,7 @@ index 85ab654..a5ba316 100644
      fresh.object_seed = game::object_seed(map_seed).low;
      for (const auto& cell : automap.cells)
          if (!cell.saved) fresh.lists[std::size_t(cell.list)].push_back({ std::int16_t(cell.cel), std::int16_t(cell.x), std::int16_t(cell.y) });
-@@ -612,6 +682,13 @@ void automap_reveal(const Scene& scene, const Level& level, Automap& automap, fl
+@@ -612,6 +683,13 @@ void automap_reveal(const Scene& scene, const Level& level, Automap& automap, fl
      const auto& map = level.ds1;
      const int width = int(map.width()), height = int(map.height());
      if (width == 0) return;
@@ -4070,7 +4080,7 @@ index 85ab654..a5ba316 100644
      auto& seen = automap.revealed[level.id];
      if (seen.size() != std::size_t(width * height)) seen.assign(std::size_t(width * height), 0);
      const int cell_x = int(std::floor(player_x)), cell_y = int(std::floor(player_y)), reach = 12;
-@@ -657,11 +734,18 @@ void draw_automap(std::vector<std::uint8_t>& framebuffer, const Scene& scene, co
+@@ -657,11 +735,18 @@ void draw_automap(std::vector<std::uint8_t>& framebuffer, const Scene& scene, co
      const int scroll_x = int(std::lround((player_x - player_y) * 80 / 10)) - int(kScreenWidth) / 2 + 40;
      const int scroll_y = int(std::lround((player_x + player_y) * 40 / 10)) - int(kScreenHeight) / 2 + 15;
      for (const auto& cell : automap.cells) {
@@ -4094,7 +4104,7 @@ index 85ab654..a5ba316 100644
      }
      // Your own mark (FUN_0045a860 -> FUN_0045a7f0): the 13-point shape at
      // 0x6d6638 doubled, at (unit px / div - scroll + 8, py / div - scroll
-@@ -681,7 +765,9 @@ void draw_automap(std::vector<std::uint8_t>& framebuffer, const Scene& scene, co
+@@ -681,7 +766,9 @@ void draw_automap(std::vector<std::uint8_t>& framebuffer, const Scene& scene, co
      auto plot = [&](int x, int y) {
          if (x < 0 || y < 0 || x >= int(kScreenWidth) || y >= int(kScreenHeight)) return;
          auto* pixel = &framebuffer[(std::size_t(y) * kScreenWidth + std::size_t(x)) * 4];
@@ -4105,7 +4115,7 @@ index 85ab654..a5ba316 100644
      };
      for (int i = 0; i + 1 < 13; ++i) {                   // Bresenham, like a D2GFX line
          int left = marker_x + kMark[i][0] * 2, top = marker_y + kMark[i][1] * 2;
-@@ -721,6 +807,8 @@ int waypoint_tab_at(const d2d::d2s::Header& header, bool expansion, int mouse_x,
+@@ -721,6 +808,8 @@ int waypoint_tab_at(const d2d::d2s::Header& header, bool expansion, int mouse_x,
  
  void draw_waypoints(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const WaypointUI& waypoints,
                      const d2d::d2s::Header& header, bool expansion, int current_level, int mouse_x, int mouse_y) {
@@ -4114,7 +4124,7 @@ index 85ab654..a5ba316 100644
      const auto& pal = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
      if (scene.wp_bg.frames_per_direction() >= 4) {
          const auto& frame = scene.wp_bg.frame(0, 0);
-@@ -738,9 +826,11 @@ void draw_waypoints(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
+@@ -738,9 +827,11 @@ void draw_waypoints(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
          const auto& frame = tabs.frame(0, frame_index);
          blit_sprite(framebuffer, frame, pal, kCharPanelX + kTabX[expansion ? 1 : 0][i], 60 + 34 - int(frame.height) + 1);
      }
@@ -4128,7 +4138,7 @@ index 85ab654..a5ba316 100644
      };
      const int diff = header.active_difficulty();
      const auto& rows = scene.waypoint_levels[std::size_t(waypoints.tab)];
-@@ -760,14 +850,14 @@ void draw_waypoints(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
+@@ -760,14 +851,14 @@ void draw_waypoints(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
               !active ? kTxtGrey : here || hover == int(i) ? kTxtBlue : kTxtWhite);
      }
      const auto title = string_id(scene, others ? 0xf96 : 0xf97);
@@ -4145,7 +4155,7 @@ index 85ab654..a5ba316 100644
          draw_hover_text(framebuffer, scene, { { cancel, kTxtWhite } }, kCharPanelX + 0x126 - width / 2, kCharPanelX + 0x126 + width / 2, 0x183 + 60, 0x172 + 60);
      }
  }
-@@ -844,8 +934,16 @@ void quest_log_notify(QuestLog& quest_log, int quest) {
+@@ -844,8 +935,16 @@ void quest_log_notify(QuestLog& quest_log, int quest) {
  
  bool draw_quest_log(std::vector<std::uint8_t>& framebuffer, const Scene& scene, QuestLog& quest_log, const d2d::rules::QuestBits& quest_bits,
                      const QuestState& quest_state, std::uint32_t now_ms, bool expansion, int mouse_x, int mouse_y) {
@@ -4163,7 +4173,7 @@ index 85ab654..a5ba316 100644
      const int panel_x = kCharPanelX, panel_y = kCharPanelY;
      bool sound = false;
      auto bottom = [&](const d2d::dc6::Sprite& sprite, std::uint32_t frame, int x, int y) {   // DC6s draw up from their bottom-left
-@@ -904,23 +1002,19 @@ bool draw_quest_log(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
+@@ -904,23 +1003,19 @@ bool draw_quest_log(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
          draw_hover_text(framebuffer, scene, { { string_id(scene, button == 1 ? 0x1030 : 0xe88), kTxtWhite } }, centre, centre, hover_bottom, hover_bottom);
      }
      if (!sel) return sound;
@@ -4200,7 +4210,7 @@ index 85ab654..a5ba316 100644
      }
      return sound;
  }
-@@ -935,6 +1029,8 @@ QuestLogButton quest_log_button(const QuestLog& quest_log, bool left_open, bool
+@@ -935,6 +1030,8 @@ QuestLogButton quest_log_button(const QuestLog& quest_log, bool left_open, bool
  
  void draw_quest_log_button(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const QuestLogButton& button, bool held, int mouse_x, int mouse_y) {
      if (button.x0 < 0 || scene.level_socket.frames_per_direction() == 0) return;
@@ -4209,7 +4219,7 @@ index 85ab654..a5ba316 100644
      const auto& pal = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
      auto at_bottom = [&](const d2d::dc6::Sprite& sprite, int frame, int x, int bottom_y) {
          if (frame >= int(sprite.frames_per_direction())) return;
-@@ -944,8 +1040,8 @@ void draw_quest_log_button(std::vector<std::uint8_t>& framebuffer, const Scene&
+@@ -944,8 +1041,8 @@ void draw_quest_log_button(std::vector<std::uint8_t>& framebuffer, const Scene&
      // ponytail: the label in font16, as the level buttons' (the frame's font).
      const auto label = string_id(scene, 0xf58);
      const int socket_w = int(scene.level_socket.frame(0, 0).width);
@@ -5511,7 +5521,7 @@ index 0000000..be1d6cd
 +
 +}
 diff --git a/apps/d2d/town.cpp b/apps/d2d/town.cpp
-index 59369b9..01baa9a 100644
+index 59369b9..f12f416 100644
 --- a/apps/d2d/town.cpp
 +++ b/apps/d2d/town.cpp
 @@ -2,9 +2,16 @@
@@ -6639,7 +6649,7 @@ index 59369b9..01baa9a 100644
          // The camera (and the player's unit) between the World's last two
          // ticks; a jump (a warp, devctl) snaps.
          // ponytail: the other units move at the tick rate, as game.exe draws them.
-@@ -2095,6 +2504,7 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2095,12 +2504,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          cam_y = jump ? unit.y : prev_y + (unit.y - prev_y) * blend;
          state_clock.now = frame_ms;
          view_units(*scene, view, cam_x, cam_y, &merc_label, extra, den_beams, frame_ms, &character.name, std::max(character.character_class, 0), &state_clock);
@@ -6647,7 +6657,15 @@ index 59369b9..01baa9a 100644
          // The host's overhead messages (0x26 type 5): a shrine's comes as
          // its string id in decimal ("3684", ShrMsg1). Each stays (length x 8
          // + 125) frames (FUN_00661110). An object's goes on d2d's object
-@@ -2143,7 +2553,17 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+         // nearest the host's; a player's or monster's on theirs.
+         // ponytail: text that isn't a string id isn't shown.
+-        std::vector<UnitState> said_npcs;                    // the NPC states drawn, with the host's objects' messages: a copy (the View's are replicated by change)
++        static std::vector<UnitState> said_npcs;             // the NPC states drawn, with the host's objects' messages: a copy (the View's are replicated by change)
++        said_npcs.clear();
+         if (net_game) {
+             for (const auto& said : std::exchange(net_game->overheads, {})) {
+                 const auto number = std::strtoul(said.text.c_str(), nullptr, 10);
+@@ -2143,7 +2554,17 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          std::uint32_t mode_ms = unit.mode_ms;
          float rate = pmode >= 0 && pmode != kModeDD ? view.prate : 1.f;
          if (!view.seq.empty() && attack_mode(pmode)) { std::tie(mode, mode_ms) = view_seq(*scene, int(cls), view, frame_ms); rate = 1.f; }   // an SQ skill's frame
@@ -6666,7 +6684,7 @@ index 59369b9..01baa9a 100644
          render_ingame(framebuffer, *scene, *view.level, ui_cls,
                        view.gfx,
                        character.name, character.hardcore,
-@@ -2156,9 +2576,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2156,9 +2577,14 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
                        nullptr, nullptr, nullptr, extra, rate, light.pal ? &light : nullptr, level->rain ? &rain : nullptr,
                        !(pmode == kModeDD && !view.corpses.empty()),    // dead, the corpse lies there instead
                        &player_look, alt_held || (SDL_GetModState() & SDL_KMOD_ALT) != 0,   // D2's "Show Items" (Alt)
@@ -6683,7 +6701,7 @@ index 59369b9..01baa9a 100644
          if (net_game && net_game->trade.state != 0) {
              std::vector<d2d::d2s::Item> theirs;
              for (const auto& [id, stocked] : net_game->store_items) {
-@@ -2173,8 +2598,8 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2173,8 +2599,8 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
              draw_trade(framebuffer, *scene, trade.state, with.empty() ? std::string("Another player") : with, character.name, theirs, trade.ours, trade.their_gold,
                         trade.our_gold, trade_gold_typing ? &*trade_gold_typing : nullptr, held ? -1 : mouse.x, held ? -1 : mouse.y, nullptr);
          }
@@ -6694,7 +6712,7 @@ index 59369b9..01baa9a 100644
          if (quest_log_was_open && !quest_log.open) {    // shut by any means (FUN_00455ae0 → FUN_004a28d0)
              quest_log.open = true;
              quest_log_close(quest_log, quest_bits(), quest_state());
-@@ -2187,10 +2612,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2187,10 +2613,16 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
                              skill_pressed, held ? -1 : mouse.x, held ? -1 : mouse.y);
          if (waypoint.open)
              draw_waypoints(framebuffer, *scene, waypoint, character.header, character.expansion, level->id, mouse.x, mouse.y);
