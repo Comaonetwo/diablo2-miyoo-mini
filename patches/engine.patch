@@ -12842,7 +12842,7 @@ index 764be6a..018823f 100644
  };
  
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..c28a4c6 100644
+index ae9b2af..b0aef9f 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -16416,7 +16416,7 @@ index ae9b2af..c28a4c6 100644
          if (pet.mirror) { shadow_cast(pet, now_ms, crowd); return; }
          auto& monster = pet.monster;
          const auto* skill = game_data->skills.get(pet.cast);
-@@ -3932,25 +5113,20 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
+@@ -3932,27 +5113,22 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
              const float dx = foe.unit.x - monster.unit.x, dy = foe.unit.y - monster.unit.y, distance = std::max(std::hypot(dx, dy), 0.01f);
              x.velocity_x = dx / distance * missile_speed(*missile_info, pet.ranged_level); x.velocity_y = dy / distance * missile_speed(*missile_info, pet.ranged_level);
              x.dir = direction32(dx, dy); x.to = { foe.unit.x, foe.unit.y };
@@ -16435,7 +16435,7 @@ index ae9b2af..c28a4c6 100644
 -                        break;
 -                    }
 +        if(skill->srvdofunc==ServerDoFunction::kCorpseExplosion){
-+            if(!alive&&!monsters[std::size_t(target)].corpse_used)corpse_blast(*skill,pet.shot_level,std::size_t(target),now_ms);
++            if(consumable_corpse(*game_data,monsters[std::size_t(target)]))corpse_blast(*skill,pet.shot_level,std::size_t(target),now_ms);
              return;
          }
          if (const auto* pet_skill = game_data->skills.get(pet.skill); pet_skill && pet_skill->srvdofunc == ServerDoFunction::kVine) {
@@ -16444,11 +16444,17 @@ index ae9b2af..c28a4c6 100644
 -                const auto damage = d2d::rules::missile_damage(game_data->skills, *pet_skill, calc_env(), monster.stats.level);
 +                const auto damage = d2d::rules::missile_damage(game_data->skills, *pet_skill, owner_env, monster.stats.level);
                  land(std::size_t(target), d2d::rules::missile_blow(damage, target_of(std::size_t(target)), pierce(), rng), false, now_ms);
-             } else if (!alive && !monsters[std::size_t(target)].corpse_used) {   // Carrion Vine / Solar Creeper
+-            } else if (!alive && !monsters[std::size_t(target)].corpse_used) {   // Carrion Vine / Solar Creeper
++            } else if (consumable_corpse(*game_data, monsters[std::size_t(target)])) {   // Carrion Vine / Solar Creeper
                  monsters[std::size_t(target)].corpse_used = true;
-@@ -3962,12 +5138,12 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
+                 const bool life = pet_skill->name == "Cycle of Life";
+                 auto& value = character.stats.values[life ? kLife : kMana];
+@@ -3960,14 +5136,14 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
+             }
+             return;
          }
-         if (!alive) { monsters[std::size_t(target)].corpse_used = true; return; }   // Fenris eats the corpse
+-        if (!alive) { monsters[std::size_t(target)].corpse_used = true; return; }   // Fenris eats the corpse
++        if (!alive) { if (consumable_corpse(*game_data, monsters[std::size_t(target)])) monsters[std::size_t(target)].corpse_used = true; return; }   // Fenris eats the corpse
          if (std::hypot(monsters[std::size_t(target)].unit.x - monster.unit.x, monsters[std::size_t(target)].unit.y - monster.unit.y) <= kMeleeReach + 0.3f)
 -            land(std::size_t(target), d2d::rules::player_blow(d2d::rules::simple_fighter(monster.stats.a1_min, monster.stats.a1_max, monster.stats.to_hit),
 -                                                              target_of(std::size_t(target)), monster.stats.level, rng), false, now_ms);
@@ -16987,7 +16993,7 @@ index ae9b2af..c28a4c6 100644
 +                for(auto& pet:pets)if(pet_receiver(pet)){auto& m=pet.monster;const int before=m.hit_points;m.hit_points=std::min(m.stats.hit_points,m.hit_points+(heal>>8));healed|=m.hit_points>before;}
 +            }if(cost>0){prayer_no_mana_regen=healed;if(healed)character.stats.values[d2d::d2s::kMana]-=cost;}continue;
 +        }
-+        if(skill->srvdofunc==ServerDoFunction::kRedemption){for(auto& monster:monsters)if(!monster.alive()&&!monster.corpse_used&&monster.mode=="DD"&&aura_reaches(source,monster.unit.x,monster.unit.y)){
++        if(skill->srvdofunc==ServerDoFunction::kRedemption){for(auto& monster:monsters)if(consumable_corpse(*game_data,monster)&&aura_reaches(source,monster.unit.x,monster.unit.y)){
 +            if(int(rng(100))<d2d::rules::eval_calc(game_data->skills,skill->calc[0],env,skill->id,source.level)){monster.corpse_used=true;const std::int64_t gain=std::int64_t(d2d::rules::eval_calc(game_data->skills,skill->calc[1],env,skill->id,source.level))<<8;if(source.merc)merc->hit_points=std::min(merc_max_life(),merc->hit_points+int(gain>>8));else for(int stat:{d2d::d2s::kLife,d2d::d2s::kMana})character.stats.values[std::size_t(stat)]=std::min(character.stats.values[std::size_t(stat+1)],character.stats.values[std::size_t(stat)]+gain);}}continue;}
 +        if((skill->srvdofunc!=ServerDoFunction::kEnemyAura&&skill->srvdofunc!=ServerDoFunction::kHolyFreeze)||skill->etype<0||skill->etype>4)continue;
 +        const d2d::rules::MissileDamage damage{.etype=skill->etype,.elo=d2d::rules::elem_damage(game_data->skills,*skill,env,source.level,false,0,true),.ehi=d2d::rules::elem_damage(game_data->skills,*skill,env,source.level,true,0,true),.elen=d2d::rules::elem_length(game_data->skills,*skill,env,source.level)};
