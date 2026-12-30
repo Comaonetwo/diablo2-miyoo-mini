@@ -12842,7 +12842,7 @@ index 764be6a..018823f 100644
  };
  
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..c28a4c6 100644
+index ae9b2af..2aee865 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -15273,7 +15273,7 @@ index ae9b2af..c28a4c6 100644
          int best = -1; float best_distance = 2.f;
          for (std::size_t i = 0; i < monsters.size(); ++i)
 -            if (const auto& corpse = monsters[i]; !corpse.alive() && !corpse.corpse_used && corpse.mode == "DD")
-+            if (const auto& corpse = monsters[i]; !corpse.alive() && !corpse.corpse_used && corpse.mode == "DD"&&(!revive_only||revivable_corpse(*game_data,corpse)))
++            if (const auto& corpse = monsters[i]; consumable_corpse(*game_data, corpse) && (!revive_only || revivable_corpse(*game_data, corpse)))
                  if (const float distance = std::hypot(corpse.unit.x - x, corpse.unit.y - y); distance < best_distance) { best_distance = distance; best = int(i); }
          return best;
      }

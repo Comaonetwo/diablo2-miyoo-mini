@@ -599,3 +599,8 @@ add_game_data_test(antidote-thawing d2-antidote-thawing-test)
 add_executable(d2-hit-flee-target-test tests/hit_flee_target.cpp src/disc_stream.cpp)
 target_link_libraries(d2-hit-flee-target-test PRIVATE game)
 add_game_data_test(hit-flee-target d2-hit-flee-target-test)
+
+add_executable(d2-corpse-near-selectable-test tests/corpse_near_selectable.cpp src/disc_stream.cpp)
+target_include_directories(d2-corpse-near-selectable-test PRIVATE src)
+target_link_libraries(d2-corpse-near-selectable-test PRIVATE game dcc)
+add_game_data_test(corpse-near-selectable d2-corpse-near-selectable-test)
