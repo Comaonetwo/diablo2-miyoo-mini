@@ -6,7 +6,7 @@
 #include <cassert>
 #include <cstdio>
 
-#include "components/rules/combat.hpp"
+#include <combat.hpp>
 
 int main() {
     using namespace d2d::d2s;
