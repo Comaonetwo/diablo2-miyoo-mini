@@ -12842,7 +12842,7 @@ index 764be6a..018823f 100644
  };
  
 diff --git a/components/game/fight.cpp b/components/game/fight.cpp
-index ae9b2af..c28a4c6 100644
+index ae9b2af..1ed0250 100644
 --- a/components/game/fight.cpp
 +++ b/components/game/fight.cpp
 @@ -9,6 +9,7 @@
@@ -15859,6 +15859,15 @@ index ae9b2af..c28a4c6 100644
              const auto& ai_name = game_data->monsters.types[std::size_t(monster.type)].ai_name;
              const bool traced = d2d::rules::traced_pet_ai(ai_name);
              if (pet.shot_skill >= 0 && !traced) { trap_turn(pet, now_ms); continue; }
+@@ -3172,7 +4183,7 @@ auto Fight::pets_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd) -
+                     const auto damage = d2d::rules::missile_damage(game_data->skills, *skill, calc_env(), pet.monster.stats.level);
+                     for (std::size_t j = 0; j < monsters.size(); ++j)
+                         if (monsters[j].targetable() && std::hypot(monsters[j].unit.x - unit.x, monsters[j].unit.y - unit.y) < 1.5f)
+-                            land(j, d2d::rules::missile_blow(damage, target_of(j), pierce(), rng), false, now_ms);
++                            land(j, d2d::rules::missile_blow(damage, target_of(j), {}, rng), false, now_ms);
+                 } else if (pet.hits > 0 || [&] {
+                                const int corpse = corpse_near(unit.x, unit.y);
+                                if (corpse < 0 || std::hypot(monsters[std::size_t(corpse)].unit.x - unit.x, monsters[std::size_t(corpse)].unit.y - unit.y) > 5) return false;
 @@ -3187,35 +4198,45 @@ auto Fight::pets_turn(std::uint32_t now_ms, float elapsed, const Crowd& crowd) -
                  }
              }
@@ -16416,7 +16425,7 @@ index ae9b2af..c28a4c6 100644
          if (pet.mirror) { shadow_cast(pet, now_ms, crowd); return; }
          auto& monster = pet.monster;
          const auto* skill = game_data->skills.get(pet.cast);
-@@ -3932,25 +5113,20 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
+@@ -3932,26 +5113,21 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
              const float dx = foe.unit.x - monster.unit.x, dy = foe.unit.y - monster.unit.y, distance = std::max(std::hypot(dx, dy), 0.01f);
              x.velocity_x = dx / distance * missile_speed(*missile_info, pet.ranged_level); x.velocity_y = dy / distance * missile_speed(*missile_info, pet.ranged_level);
              x.dir = direction32(dx, dy); x.to = { foe.unit.x, foe.unit.y };
@@ -16442,10 +16451,12 @@ index ae9b2af..c28a4c6 100644
              using namespace d2d::d2s;
              if (pet_skill->etype == 3 && alive) {                      // Poison Creeper
 -                const auto damage = d2d::rules::missile_damage(game_data->skills, *pet_skill, calc_env(), monster.stats.level);
+-                land(std::size_t(target), d2d::rules::missile_blow(damage, target_of(std::size_t(target)), pierce(), rng), false, now_ms);
 +                const auto damage = d2d::rules::missile_damage(game_data->skills, *pet_skill, owner_env, monster.stats.level);
-                 land(std::size_t(target), d2d::rules::missile_blow(damage, target_of(std::size_t(target)), pierce(), rng), false, now_ms);
++                land(std::size_t(target), d2d::rules::missile_blow(damage, target_of(std::size_t(target)), {}, rng), false, now_ms);
              } else if (!alive && !monsters[std::size_t(target)].corpse_used) {   // Carrion Vine / Solar Creeper
                  monsters[std::size_t(target)].corpse_used = true;
+                 const bool life = pet_skill->name == "Cycle of Life";
 @@ -3962,12 +5138,12 @@ auto Fight::pet_cast(Pet& pet, std::uint32_t now_ms, const Crowd& crowd) -> void
          }
          if (!alive) { monsters[std::size_t(target)].corpse_used = true; return; }   // Fenris eats the corpse
@@ -16781,6 +16792,15 @@ index ae9b2af..c28a4c6 100644
      }
  
  auto Fight::monster_auras(std::vector<Foe>& foes, std::uint32_t now_ms) -> void {
+@@ -4307,7 +5573,7 @@ auto Fight::monster_auras(std::vector<Foe>& foes, std::uint32_t now_ms) -> void
+                         case 39: foe.fighter.res[0] += value; break;                         // fireresist
+                         case 41: foe.fighter.res[1] += value; break;                         // lightresist
+                         case 43: foe.fighter.res[2] += value; break;                         // coldresist
+-                        case 171: foe.fighter.defense += foe.fighter.defense * value / 100; break;   // skill_armor_percent
++                        case 171: foe.fighter.defense = std::max(0, foe.fighter.defense + foe.fighter.defense * value / 100); break;   // skill_armor_percent
+                         default: break;
+                     }
+                 }
 @@ -4318,8 +5584,8 @@ auto Fight::monster_auras(std::vector<Foe>& foes, std::uint32_t now_ms) -> void
              const int high = std::max(d2d::rules::elem_damage(game_data->skills, *skill, env, aura_monster.aura_lvl, true) >> 8, low);
              for (auto& foe : foes)
