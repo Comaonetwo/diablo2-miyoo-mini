@@ -725,3 +725,14 @@ add_executable(d2-dragon-tail-fire-mastery-test tests/dragon_tail_fire_mastery.c
 target_include_directories(d2-dragon-tail-fire-mastery-test PRIVATE src)
 target_link_libraries(d2-dragon-tail-fire-mastery-test PRIVATE game)
 add_game_data_test(dragon-tail-fire-mastery d2-dragon-tail-fire-mastery-test)
+
+
+add_executable(d2-skill-ias-frw-test tests/skill_ias_frw.cpp src/disc_stream.cpp)
+target_include_directories(d2-skill-ias-frw-test PRIVATE src)
+target_link_libraries(d2-skill-ias-frw-test PRIVATE game)
+add_game_data_test(skill-ias-frw d2-skill-ias-frw-test)
+
+add_executable(d2-armor-speed-penalty-test tests/armor_speed_penalty.cpp src/disc_stream.cpp)
+target_include_directories(d2-armor-speed-penalty-test PRIVATE src)
+target_link_libraries(d2-armor-speed-penalty-test PRIVATE game)
+add_game_data_test(armor-speed-penalty d2-armor-speed-penalty-test)
