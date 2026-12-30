@@ -599,3 +599,34 @@ add_game_data_test(antidote-thawing d2-antidote-thawing-test)
 add_executable(d2-hit-flee-target-test tests/hit_flee_target.cpp src/disc_stream.cpp)
 target_link_libraries(d2-hit-flee-target-test PRIVATE game)
 add_game_data_test(hit-flee-target d2-hit-flee-target-test)
+
+add_executable(d2-merc-sight-scratch-test tests/merc_sight_scratch.cpp)
+add_test(NAME merc-sight-scratch-reuse COMMAND d2-merc-sight-scratch-test "${CMAKE_CURRENT_SOURCE_DIR}/work/sources/d2decomped/components/game/fight.cpp")
+
+add_executable(d2-perf038-whirlwind-nearby-test tests/perf038_whirlwind_nearby.cpp)
+add_test(NAME perf038-whirlwind-nearby COMMAND d2-perf038-whirlwind-nearby-test "${CMAKE_SOURCE_DIR}/work/sources/d2decomped/components/game/fight.cpp")
+
+add_executable(d2-perf039-strafe-scratch-test tests/perf039_strafe_scratch.cpp)
+add_test(NAME perf039-strafe-scratch COMMAND d2-perf039-strafe-scratch-test "${CMAKE_SOURCE_DIR}/work/sources/d2decomped/components/game/fight.cpp")
+
+add_executable(d2-perf040-nears-reuse-test tests/perf040_nears_reuse.cpp)
+add_test(NAME perf040-nears-reuse COMMAND d2-perf040-nears-reuse-test "${CMAKE_CURRENT_SOURCE_DIR}/work/sources/d2decomped/components/game/fight.cpp")
+
+add_executable(d2-perf041-nears-reuse-test tests/perf041_nears_reuse.cpp)
+add_test(NAME perf041-nears-reuse COMMAND d2-perf041-nears-reuse-test "${CMAKE_SOURCE_DIR}/work/sources/d2decomped/components/game/fight.cpp")
+
+# PERF-042
+  add_executable(d2-loot-drop-reuse-test tests/loot_drop_reuse.cpp)
+  target_link_libraries(d2-loot-drop-reuse-test PRIVATE rules)
+  add_test(NAME loot-drop-reuse COMMAND d2-loot-drop-reuse-test)
+
+# PERF-043
+  add_executable(d2-world-loot-drops-test tests/world_loot_drops.cpp)
+  target_link_libraries(d2-world-loot-drops-test PRIVATE rules)
+  add_test(NAME world-loot-drops COMMAND d2-world-loot-drops-test)
+
+add_executable(d2-town-taken-reuse-test tests/town_taken_reuse.cpp)
+add_test(NAME town-taken-reuse COMMAND d2-town-taken-reuse-test)
+
+add_executable(d2-npc-patrol-points-test tests/npc_patrol_points.cpp)
+add_test(NAME npc-patrol-points-reuse COMMAND d2-npc-patrol-points-test "${CMAKE_CURRENT_SOURCE_DIR}/work/sources/d2decomped/components/game/ai.cpp")
