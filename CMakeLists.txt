@@ -443,6 +443,11 @@ add_executable(d2-freeze-target-item-test tests/freeze_target_item.cpp src/disc_
 target_link_libraries(d2-freeze-target-item-test PRIVATE game)
 add_game_data_test(freeze-target-item d2-freeze-target-item-test)
 
+add_executable(d2-two-handed-sword-grip-test tests/two_handed_sword_grip.cpp src/disc_stream.cpp)
+target_link_libraries(d2-two-handed-sword-grip-test PRIVATE game)
+target_compile_options(d2-two-handed-sword-grip-test PRIVATE -UNDEBUG)
+add_game_data_test(two-handed-sword-grip d2-two-handed-sword-grip-test)
+
 add_executable(d2-act5-quest-fixes-test tests/act5_quest_fixes.cpp src/disc_stream.cpp)
 target_link_libraries(d2-act5-quest-fixes-test PRIVATE game)
 add_game_data_test(act5-quest-fixes d2-act5-quest-fixes-test)
