@@ -19090,42 +19090,39 @@ index 38562ab..fb2755e 100644
          if (info->second.req_dex && dex > 0) requirement(string_id(game_data, 3459) + space + std::to_string(dex), !wearer || (wearer->dex > 0 && wearer->dex >= dex));
          if (info->second.req_str && strength > 0) requirement(string_id(game_data, 3458) + space + std::to_string(strength), !wearer || (wearer->str > 0 && wearer->str >= strength));
 diff --git a/components/game/loot.hpp b/components/game/loot.hpp
-index f99e183..b52aa48 100644
+index f99e183..4776cee 100644
 --- a/components/game/loot.hpp
 +++ b/components/game/loot.hpp
-@@ -31,6 +31,41 @@
+@@ -31,6 +31,38 @@
  
  namespace d2d::game {
  
-+// Magic Find (stat 80) and Gold Find (stat 79) from one set of gear.
-+inline std::pair<int, int> gear_find(const GameData& game_data, const Character& character) {
++// Magic Find (stat 80) and Gold Find (stat 79) from one set of gear,
++// including per-level scaling stats 240/239 (value * level / 8 in LoD 1.14d).
++inline std::pair<int, int> gear_find(const GameData& game_data, const std::vector<d2d::d2s::Item>& items, int level = 0) {
 +    int magic_find = 0, gold_find = 0;
-+    const int clvl = character.stats.get(d2d::d2s::kLevel);
-+    for (const auto& prop : gear_props(game_data, character.items)) {
-+        if (prop.stat == d2d::d2s::kMagicFind) magic_find += prop.value;
-+        if (prop.stat == d2d::d2s::kGoldFind) gold_find += prop.value;
-+        if (prop.stat == d2d::d2s::kMagicFindPerLevel) magic_find += prop.value * clvl / 8;
-+        if (prop.stat == d2d::d2s::kGoldFindPerLevel) gold_find += prop.value * clvl / 8;
-+    }
-+    return { magic_find, gold_find };
-+}
-+
-+inline std::pair<int, int> gear_find(const GameData& game_data, const std::vector<d2d::d2s::Item>& items) {
-+    int magic_find = 0, gold_find = 0;
++    const std::int64_t lvl = std::max(level, 0);
 +    for (const auto& prop : gear_props(game_data, items)) {
 +        if (prop.stat == d2d::d2s::kMagicFind) magic_find += prop.value;
 +        if (prop.stat == d2d::d2s::kGoldFind) gold_find += prop.value;
++        if (prop.stat == d2d::d2s::kMagicFindPerLevel) magic_find += int(std::int64_t(prop.value) * lvl / 8);
++        if (prop.stat == d2d::d2s::kGoldFindPerLevel) gold_find += int(std::int64_t(prop.value) * lvl / 8);
 +    }
 +    return { magic_find, gold_find };
 +}
 +
-+// A kill's find: the player's gear, plus the mercenary's on a mercenary kill
-+// (damage_actor == 1, LoD 1.14d: merc gear counts only then).
++inline std::pair<int, int> gear_find(const GameData& game_data, const Character& character) {
++    return gear_find(game_data, character.items, int(character.stats.get(d2d::d2s::kLevel)));
++}
++
++// A kill's find: the player's gear (scaled by player_level), plus the
++// mercenary's (scaled by merc_level) on a mercenary kill (damage_actor == 1).
 +inline std::pair<int, int> kill_find(const GameData& game_data, const std::vector<d2d::d2s::Item>& items,
-+                                     const std::vector<d2d::d2s::Item>& merc_items, bool merc_kill) {
-+    auto find = gear_find(game_data, items);
++                                     const std::vector<d2d::d2s::Item>& merc_items, bool merc_kill,
++                                     int player_level = 0, int merc_level = 0) {
++    auto find = gear_find(game_data, items, player_level);
 +    if (merc_kill) {
-+        const auto merc_find = gear_find(game_data, merc_items);
++        const auto merc_find = gear_find(game_data, merc_items, merc_level);
 +        find.first += merc_find.first;
 +        find.second += merc_find.second;
 +    }
@@ -19135,7 +19132,7 @@ index f99e183..b52aa48 100644
  struct Loot {
      const GameData* game_data;
      const Level* const& level;             // Town's: where drops land
-@@ -73,7 +108,8 @@ struct Loot {
+@@ -73,7 +105,8 @@ struct Loot {
      // draws on it between the death and FUN_0055a6d0; Find Item rolls on
      // from where the kill left it). Magic and better come unidentified;
      // each lands where drop_at finds room.
@@ -19145,7 +19142,7 @@ index f99e183..b52aa48 100644
          const int diff = character.header.active_difficulty();
          // Champions drop from TreasureClass2, uniques from 3, superuniques
          // from their SuperUniques TC (for the difficulty).
-@@ -91,18 +127,15 @@ struct Loot {
+@@ -91,18 +124,19 @@ struct Loot {
          const bool quest_open = type_info.tc_quest_id && !quest_tc.empty() && !header.quest_flag(diff, type_info.tc_quest_id, 15)
                                  && !header.quest_flag(diff, type_info.tc_quest_id, 1) && !header.quest_flag(diff, type_info.tc_quest_id, type_info.tc_quest_cp);
          const auto rolled = d2d::rules::tc_upgrade(game_data->rules, quest_open ? quest_tc : treasure_class, diff > 0 && !type_info.tc_fixed ? monster.stats.level : 0);
@@ -19161,7 +19158,11 @@ index f99e183..b52aa48 100644
 +        // the player's, plus the mercenary's on a mercenary kill. ponytail:
 +        // one player (no minion's owner, FUN_0058f0d0), gear only (no skill
 +        // / state find).
-+        auto [magic_find, gold_find] = kill_find(*game_data, character.items, character.merc_items, merc_kill);
++        const int player_level = std::max(int(character.stats.get(d2d::d2s::kLevel)), 0);
++        const int merc_level = merc_kill && character.header.merc_seed
++            ? d2d::rules::merc_stats(game_data->rules, character.header.merc_type, character.header.merc_exp).level
++            : 0;
++        auto [magic_find, gold_find] = kill_find(*game_data, character.items, character.merc_items, merc_kill, player_level, merc_level);
          if (now_ms < blessed_until) magic_find += blessed_find;   // the wisps' dance (Fight::wisp_blessing)
          constexpr int kMost = 6;
          std::vector<d2d::rules::Drop> drops;
@@ -19170,7 +19171,7 @@ index f99e183..b52aa48 100644
          // FUN_0055a6d0 counts the drop before FUN_005589a0 (0x55af4c): the
          // one that fills the count leaves without gold find. A Hell Bovine's
          // drops are flagged 1 (FUN_0055a550): the Cow King set (29) drops.
-@@ -146,13 +179,14 @@ struct Loot {
+@@ -146,13 +180,14 @@ struct Loot {
      [[nodiscard]] std::pair<float, float> drop_at(float x, float y, const Level* onto = nullptr) const {
          const Level* where = onto ? onto : level;
          const int width = where->ds1.width() * 5, height = where->ds1.height() * 5;
@@ -19187,7 +19188,7 @@ index f99e183..b52aa48 100644
              if (any_lying)
                  for (const auto& lying : lying_items)
                      if (int(std::floor(lying.x * 5)) == at_x && int(std::floor(lying.y * 5)) == at_y) flags |= 0x200;
-@@ -204,7 +238,8 @@ struct Loot {
+@@ -204,7 +239,8 @@ struct Loot {
          } else {
              const auto& lay = game_data->inv_layout[std::size_t(std::max(character.character_class, 0))];
              const int boxes = game_data->belts[std::size_t(belt_index(*game_data, character.items))].boxes;
