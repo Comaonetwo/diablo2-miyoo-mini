@@ -340,6 +340,123 @@ int main(int argc, char** argv) try {
         std::puts("PASS 5: Enchanted summoned pet carries fire damage in pet_attack_fighter and hurts physical-immune targets");
     }
 
+    // 6. Static Field enforces DifficultyLevels.txt StaticFieldMin (0% / 33% / 50%),
+    //    never kills a monster, respects lightning immunity, and applies non-immune pierce.
+    {
+        CHECK(d.static_field_min[0] == 0 && d.static_field_min[1] == 33 && d.static_field_min[2] == 50);
+        const int sf_id = d.skills.by_name.at("Static Field");
+        const auto* sf = d.skills.get(sf_id);
+        CHECK(sf != nullptr);
+        Level area = make_open_level(2);
+        auto run_casts = [&](int difficulty, int res_ltng, int pierce_ltng, int max_hp, int start_hp) {
+            d2d::rules::Rng rng{ 606 };
+            auto made = new_character(d, kSorceress, "StaticSorc", false, true, rng);
+            Character c;
+            c.name = made.header.name; c.header = made.header; c.character_class = kSorceress;
+            c.stats = made.stats; c.items = made.items;
+            c.stats.values[kLevel] = 60;
+            c.header.difficulty[0] = std::uint8_t(difficulty == 0 ? 0x80 : 0);
+            c.header.difficulty[1] = std::uint8_t(difficulty == 1 ? 0x80 : 0);
+            c.header.difficulty[2] = std::uint8_t(difficulty == 2 ? 0x80 : 0);
+            if (pierce_ltng > 0) {
+                auto ring = d2d::rules::generate_item(d.rules, "rin", 30, 4, rng);
+                ring.location = item_location::kEquipped;
+                ring.slot = body_location::kRightRing;
+                ring.props = { { kPassiveLightningPierce, 0, pierce_ltng } };
+    // Corpse Explosion applies passive fire pierce to non-immune targets without breaking fire immunity.
+    {
+        const int ce_id = d.skills.by_name.at("Corpse Explosion");
+        const auto* ce = d.skills.get(ce_id);
+        CHECK(ce != nullptr);
+        Level area = make_open_level(2);
+        auto run_ce = [&](int fire_res, int fire_pierce) {
+            d2d::rules::Rng rng{ 777 };
+            auto made = new_character(d, kNecromancer, "CeNecro", false, true, rng);
+            Character c;
+            c.name = made.header.name; c.header = made.header; c.character_class = kNecromancer;
+            c.stats = made.stats; c.items = made.items;
+            c.stats.values[kLevel] = 40;
+            if (fire_pierce > 0) {
+                auto ring = d2d::rules::generate_item(d.rules, "rin", 30, 4, rng);
+                ring.location = item_location::kEquipped; ring.slot = body_location::kRightRing;
+                ring.props = { { kPassiveFirePierce, 0, fire_pierce } };
+                c.items.push_back(ring);
+            }
+            World w(&d, -1, -1);
+            w.character = c;
+            w.arrive(&area, 20.f, 20.f, "static-field");
+            w.fight.update_fighters(1000);
+            auto target = make_monster(d, d.monsters.row("zombie1"), 21.f, 20.f, rng, difficulty);
+            target.stats.hit_points = max_hp;
+            target.hit_points = start_hp;
+            target.boss_res[3] = res_ltng - d.monsters.types[std::size_t(target.type)].diff[std::size_t(difficulty)].res[3];
+            w.fight.monsters = { target };
+            w.fight.mon_level = &area;
+            for (int n = 0; n < 30; ++n)
+                w.fight.spot(*sf, 1100 + std::uint32_t(n) * 40, { 20.f, 20.f, 10, -1, 21.f, 20.f, false });
+            return w.fight.monsters[0].hit_points;
+        };
+        const int max_hp = 10000;
+        CHECK(run_casts(0, 0, 0, max_hp, max_hp) >= 1);
+        CHECK(run_casts(1, 0, 0, max_hp, max_hp) == 3300);
+        CHECK(run_casts(2, 0, 0, max_hp, max_hp) == 5000);
+        // Lightning-immune target takes no damage even with pierce.
+        CHECK(run_casts(2, 100, 50, max_hp, max_hp) == max_hp);
+        // Non-immune lightning target benefits from pierce on a single hit (verify exact floor still holds).
+        CHECK(run_casts(2, 50, 25, max_hp, max_hp) == 5000);
+        // Already below floor: takes 0 additional damage.
+        CHECK(run_casts(2, 0, 0, max_hp, 4000) == 4000);
+        // Single hit with pierce vs without pierce.
+        {
+            d2d::rules::Rng rng{ 607 };
+            auto single = [&](int pierce_ltng) {
+                auto made = new_character(d, kSorceress, "StaticPierce", false, true, rng);
+                Character c;
+                c.name = made.header.name; c.header = made.header; c.character_class = kSorceress;
+                c.stats = made.stats; c.items = made.items;
+                c.stats.values[kLevel] = 60;
+                c.header.difficulty[0] = 0x80;
+                if (pierce_ltng > 0) {
+                    auto ring = d2d::rules::generate_item(d.rules, "rin", 30, 4, rng);
+                    ring.location = item_location::kEquipped;
+                    ring.slot = body_location::kRightRing;
+                    ring.props = { { kPassiveLightningPierce, 0, pierce_ltng } };
+                    c.items.push_back(ring);
+                }
+                World w(&d, -1, -1);
+                w.character = c;
+                w.arrive(&area, 20.f, 20.f, "sf-pierce");
+                w.fight.update_fighters(1000);
+                auto target = make_monster(d, d.monsters.row("zombie1"), 21.f, 20.f, rng, 0);
+                target.stats.hit_points = max_hp; target.hit_points = max_hp;
+                target.boss_res[3] = 50 - d.monsters.types[std::size_t(target.type)].diff[0].res[3];
+                w.fight.monsters = { target };
+                w.fight.mon_level = &area;
+                w.fight.spot(*sf, 1100, { 20.f, 20.f, 10, -1, 21.f, 20.f, false });
+                return w.fight.monsters[0].hit_points;
+            };
+            CHECK(single(25) < single(0));
+        }
+        std::puts("PASS 6: Static Field respects DifficultyLevels.txt 0%/33%/50% HP floor, lightning immunity and non-immune pierce");
+            w.arrive(&area, 20.f, 20.f, "ce");
+            w.fight.update_fighters(1000);
+            w.fight.rng = d2d::rules::Rng{ 888 };
+            auto body = make_monster(d, d.monsters.row("zombie1"), 20.f, 20.f, rng, 0);
+            body.mode = "DD"; body.hit_points = 0; body.stats.hit_points = 1000; body.corpse_used = false;
+            auto target = make_monster(d, d.monsters.row("zombie1"), 20.5f, 20.f, rng, 0);
+            target.stats.hit_points = target.hit_points = 10000;
+            target.boss_res[0] = 100 - d.monsters.types[std::size_t(target.type)].diff[0].res[0];
+            target.boss_res[2] = fire_res - d.monsters.types[std::size_t(target.type)].diff[0].res[2];
+            w.fight.monsters = { body, target };
+            w.fight.mon_level = &area;
+            w.fight.corpse_blast(*ce, 10, 0, 1100);
+            return 10000 - w.fight.monsters[1].hit_points;
+        };
+        const int dmg0 = run_ce(50, 0), dmg50 = run_ce(50, 50), dmg_imm = run_ce(100, 50);
+        CHECK(dmg0 > 0 && dmg50 == dmg0 * 2 && dmg_imm == 0);
+        std::puts("PASS CE: Corpse Explosion applies fire pierce to non-immune targets and respects fire immunity");
+    }
+
     return 0;
 } catch (const std::exception& e) {
     std::fprintf(stderr, "FAIL: %s\n", e.what());
