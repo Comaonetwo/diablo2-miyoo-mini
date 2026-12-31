@@ -4,6 +4,9 @@
 // allocating a fresh std::vector<d2d::rules::Drop> on every open.
 // Each handler drains drops into loot.put(...) before returning and
 // none re-enter another handler, so reuse preserves drop order/counts.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <fstream>
 #include <string>
